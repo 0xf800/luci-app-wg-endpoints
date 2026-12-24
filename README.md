@@ -221,7 +221,7 @@ Issues and pull requests are welcome. The `testing` branch is used for active de
 When contributing to the shell backend, please test with `shellcheck`:
 
 ```sh
-shellcheck usr/libexec/rpcd/luci.wg-endpoints
+shellcheck root/usr/libexec/rpcd/luci.wg-endpoints
 ```
 
 ---
