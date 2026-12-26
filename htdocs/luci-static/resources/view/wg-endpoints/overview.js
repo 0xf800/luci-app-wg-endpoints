@@ -113,6 +113,16 @@ return view.extend({
 		return ifaces;
 	},
 
+	// Turn a country code (NL) into a name (Netherlands)
+	_countryName: function(code) {
+		try {
+			return new Intl.DisplayNames([ document.documentElement.lang || 'en' ],
+				{ type: 'region' }).of(code);
+		} catch (e) {
+			return code;
+		}
+	},
+
 	// ── Status panel helpers ──────────────────────────────────────────────────
 
 	_statusPanel: null,
@@ -206,8 +216,17 @@ return view.extend({
 					_('Handshake OK — ') + String(res.active_key).substring(0, 16) + '…',
 					'ok'
 				);
-				self._addLine(_('PBR restarting in background…'), 'ok');
-				setTimeout(function() { window.location.reload(); }, 2000);
+				if (res.wan_ip)
+					self._addLine(
+						_('Public IP: ') + res.wan_ip + ', ' + self._countryName(res.wan_country),
+						'ok'
+					);
+				else
+					self._addLine(_('Public IP not verified'), 'warn');
+				if (res.pbr_was_active)
+					self._addLine(_('PBR restarting in background…'), 'ok');
+				// Leave time to read the result
+				setTimeout(function() { window.location.reload(); }, 6000);
 
 			} else if (res.rolling_back) {
 				// Handshake failed, rollback initiated in background

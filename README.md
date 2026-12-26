@@ -28,7 +28,7 @@ This app reduces all of that to a single click.
 - **Auto-rollback** — if a handshake is not established within 10 seconds, the previous working endpoint is automatically restored
 - **Double-fail protection** — if rollback also fails, PBR is restarted regardless and a clear error is logged
 - **Live status panel** — real-time feedback during switching: PBR state, current endpoint, handshake result, public IP and country
-- **Public IP verification** — after a successful switch, queries `api.myip.com` through the WireGuard interface to confirm the correct exit IP and country
+- **Public IP verification** — after a successful switch, queries `https://1.1.1.1/cdn-cgi/trace` (Cloudflare) through the WireGuard interface and shows the exit IP and country
 - **Add / Delete endpoints** — add new peers directly from the UI without touching config files
 - **System log integration** — all switch events are written to syslog via `logger` for persistent audit trail
 - **Debug logs** — detailed per-operation log saved to `/tmp/wgdebug_<timestamp>.log` including PBR process IDs, UCI state snapshots and timing
@@ -228,4 +228,4 @@ shellcheck root/usr/libexec/rpcd/luci.wg-endpoints
 
 ## License
 
-GPL-3.0 — see [LICENSE](LICENSE)
+Apache-2.0 — see [LICENSE](LICENSE)

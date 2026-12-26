@@ -96,6 +96,12 @@ msgstr "PBR 已停止"
 msgid "Handshake OK — "
 msgstr "握手成功 — "
 
+msgid "Public IP: "
+msgstr "公网 IP："
+
+msgid "Public IP not verified"
+msgstr "未能验证公网 IP"
+
 msgid "PBR restarting in background…"
 msgstr "PBR 正在后台重启……"
 
