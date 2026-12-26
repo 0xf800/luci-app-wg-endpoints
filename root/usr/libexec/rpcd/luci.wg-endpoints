@@ -13,6 +13,11 @@ pbr_installed() {
 	return 1
 }
 
+# PBR is installed and enabled in its own settings
+pbr_enabled() {
+	pbr_installed && [ "$(uci -q get pbr.config.enabled)" = "1" ]
+}
+
 pbr_running() {
 	/etc/init.d/pbr running >/dev/null 2>&1 && return 0
 	return 1
@@ -52,14 +57,16 @@ restart_iface() {
 	log "ifup done"
 }
 
-# Get public IP and country via api.myip.com
-# Sets WAN_IP and WAN_COUNTRY
+# Get public IPv4 and country code through the tunnel
+# Uses the address 1.1.1.1 directly, so DNS filters cannot break the check
+# Sets WAN_IP and WAN_COUNTRY, both empty if the check fails
 get_public_ip() {
 	log "Fetching public IP via $IFACE"
-	local json
-	json=$(curl -s --max-time 5 --interface "$IFACE" api.myip.com 2>/dev/null)
-	WAN_IP=$(echo "$json" | jsonfilter -e "@.ip" 2>/dev/null)
-	WAN_COUNTRY=$(echo "$json" | jsonfilter -e "@.country" 2>/dev/null)
+	local trace
+	trace=$(curl -s --max-time 5 --interface "$IFACE" \
+		https://1.1.1.1/cdn-cgi/trace 2>/dev/null)
+	WAN_IP=$(echo "$trace" | sed -n 's/^ip=\([0-9.]*\)$/\1/p')
+	WAN_COUNTRY=$(echo "$trace" | sed -n 's/^loc=\([A-Z0-9]*\)$/\1/p')
 	log "Public IP: ${WAN_IP:-none}, Country: ${WAN_COUNTRY:-none}"
 }
 
@@ -79,7 +86,7 @@ start_pbr_background() {
 		done
 		[ $WAIT -gt 0 ] && log "Waited ${WAIT}s for PBR"
 
-		if pbr_installed; then
+		if pbr_enabled; then
 			log "Starting PBR"
 			/etc/init.d/pbr start >> "$LOGFILE" 2>&1
 			log "PBR started (pids: $(pgrep -x pbr | tr '\n' ' ' || echo 'none'))"
@@ -210,8 +217,11 @@ case "$1" in
 					get_public_ip
 
 					SYSLOG_MSG="endpoint changed to: $PEER_DESC"
-					[ -n "$WAN_IP" ] && \
+					if [ -n "$WAN_IP" ]; then
 						SYSLOG_MSG="${SYSLOG_MSG}; active public ip for $IFACE: $WAN_IP, $WAN_COUNTRY"
+					else
+						SYSLOG_MSG="${SYSLOG_MSG}; public ip not verified"
+					fi
 					logger -t "wg-endpoints" "$SYSLOG_MSG"
 
 					log "=== END apply OK, duration=${DURATION}s ==="
@@ -222,7 +232,7 @@ case "$1" in
 						"$PEER_DESC" "${WAN_IP:-}" "${WAN_COUNTRY:-}"
 
 					# PBR start in background — curl already done
-					if pbr_installed; then
+					if pbr_enabled; then
 						(
 							log "PBR background start after success"
 							log "PBR pids before: $(pgrep -x pbr | tr '\n' ' ' || echo 'none')"
@@ -296,7 +306,7 @@ case "$1" in
 								"ERROR: switching failed, no active endpoint, check logs"
 
 							log "PBR pids at double fail: $(pgrep -x pbr | tr '\n' ' ' || echo 'none')"
-							if pbr_installed; then
+							if pbr_enabled; then
 								log "Starting PBR despite double fail"
 								/etc/init.d/pbr start >> "$LOGFILE" 2>&1
 								log "PBR started after double fail"
