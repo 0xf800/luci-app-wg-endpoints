@@ -63,8 +63,10 @@ restart_iface() {
 get_public_ip() {
 	log "Fetching public IP via $IFACE"
 	local trace
-	trace=$(curl -s --max-time 5 --interface "$IFACE" \
-		https://1.1.1.1/cdn-cgi/trace 2>/dev/null)
+	# A fresh tunnel often drops the first connection, so try again
+	trace=$(curl -sS --max-time 3 \
+		--retry 3 --retry-delay 1 --retry-max-time 5 --retry-all-errors \
+		--interface "$IFACE" https://1.1.1.1/cdn-cgi/trace 2>>"$LOGFILE")
 	WAN_IP=$(echo "$trace" | sed -n 's/^ip=\([0-9.]*\)$/\1/p')
 	WAN_COUNTRY=$(echo "$trace" | sed -n 's/^loc=\([A-Z0-9]*\)$/\1/p')
 	log "Public IP: ${WAN_IP:-none}, Country: ${WAN_COUNTRY:-none}"
