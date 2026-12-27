@@ -8,13 +8,13 @@
 			"uci": [ "network" ],
 			"ubus": {
 				"file": [ "read" ],
-				"luci.wg-endpoints": [ "check_status", "apply", "get_transfer", "add_peer", "remove_peer" ]
+				"luci.wg-endpoints": [ "apply", "get_transfer", "add_peer", "remove_peer" ]
 			}
 		},
 		"write": {
 			"uci": [ "network" ],
 			"ubus": {
-				"luci.wg-endpoints": [ "check_status", "apply", "get_transfer", "add_peer", "remove_peer" ]
+				"luci.wg-endpoints": [ "apply", "get_transfer", "add_peer", "remove_peer" ]
 			}
 		}
 	}
