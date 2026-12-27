@@ -17,12 +17,24 @@ pbr_running() {
 	return 1
 }
 
+# Stop and show $1 on the page
+fail() {
+	printf '{ "error": "%s" }' "$1"
+	exit 1
+}
+
+save_network() {
+	uci commit network
+	ubus call service event \
+		'{"type":"config.change","data":{"package":"network"}}' \
+		>/dev/null 2>&1 || true
+}
+
 # A new endpoint stays unsaved until it works, see apply.
 # Stop if there are unsaved changes, so they are not saved or lost by mistake
 require_no_unsaved_changes() {
 	[ -z "$(uci changes network)" ] && return 0
-	echo '{ "error": "Another switch is running or there are unsaved network changes. Try again in a minute." }'
-	exit 1
+	fail "Another switch is running or there are unsaved network changes. Try again in a minute."
 }
 
 # Remember the result of the last switch to $PEER, $1 is ok or fail
@@ -39,19 +51,15 @@ save_last_attempt() {
 }
 
 # Wait for WireGuard handshake, max $1 seconds
-# Sets HANDSHAKE_OK=1 and ACTIVE_KEY on success
+# Sets HANDSHAKE_OK=1 on success
 wait_handshake() {
 	local max_wait="$1"
 	local i=0
 	HANDSHAKE_OK=0
-	ACTIVE_KEY=""
 	while [ $i -lt "$max_wait" ]; do
 		sleep 1
-		HS=$(wg show "$IFACE" latest-handshakes 2>/dev/null \
-			| awk '$2 > 0 {print $1}' | head -1)
-		if [ -n "$HS" ]; then
+		if wg show "$IFACE" latest-handshakes 2>/dev/null | grep -q '[1-9][0-9]*$'; then
 			HANDSHAKE_OK=1
-			ACTIVE_KEY="$HS"
 			return 0
 		fi
 		i=$((i+1))
@@ -117,10 +125,8 @@ case "$1" in
 				IFACE=$(echo "$ARGS" | jsonfilter -e "@.iface")
 				PEER=$(echo  "$ARGS" | jsonfilter -e "@.peer")
 
-				if [ -z "$IFACE" ] || [ -z "$PEER" ]; then
-					echo '{ "error": "Missing interface or peer name" }'
-					exit 1
-				fi
+				[ "$(uci -q get "network.${PEER}")" = "wireguard_${IFACE}" ] \
+					|| fail "No such endpoint. Reload the page."
 
 				require_no_unsaved_changes
 
@@ -155,9 +161,7 @@ case "$1" in
 					2>/dev/null || echo "$PEER")
 
 				# Step 3: stop PBR if active
-				PBR_WAS_ACTIVE=0
 				if pbr_installed && pbr_running; then
-					PBR_WAS_ACTIVE=1
 					logger -t "wg-endpoints" \
 						"switching endpoint initiated for $IFACE - PBR detected, stopping"
 					/etc/init.d/pbr stop >/dev/null 2>&1
@@ -190,9 +194,8 @@ case "$1" in
 					logger -t "wg-endpoints" "$SYSLOG_MSG; took ${DURATION}s"
 
 					# Send response to JS with ip+country included
-					printf '{ "result": "ok", "handshake": 1, "active_key": "%s", "pbr_was_active": %d, "rolling_back": 0, "peer_desc": "%s", "wan_ip": "%s", "wan_country": "%s" }' \
-						"$ACTIVE_KEY" "$PBR_WAS_ACTIVE" \
-						"$PEER_DESC" "${WAN_IP:-}" "${WAN_COUNTRY:-}"
+					printf '{ "result": "ok", "handshake": 1, "wan_ip": "%s", "wan_country": "%s" }' \
+						"$WAN_IP" "$WAN_COUNTRY"
 
 					# PBR start in background — curl already done
 					if pbr_enabled; then
@@ -213,8 +216,7 @@ case "$1" in
 						"handshake with $PEER_DESC failed, switching back to $PREV_DESC"
 					save_last_attempt fail
 
-					printf '{ "result": "ok", "handshake": 0, "active_key": "", "pbr_was_active": %d, "rolling_back": 1, "prev_desc": "%s", "peer_desc": "%s" }' \
-						"$PBR_WAS_ACTIVE" "$PREV_DESC" "$PEER_DESC"
+					printf '{ "result": "ok", "handshake": 0 }'
 
 					# Rollback entirely in background
 					(
@@ -269,11 +271,18 @@ case "$1" in
 				PORT=$(echo   "$ARGS" | jsonfilter -e "@.port")
 				PORT=${PORT:-51820}
 
-				if [ -z "$IFACE" ] || [ -z "$DESC" ] || \
-				   [ -z "$HOST" ]  || [ -z "$PUBKEY" ]; then
-					echo '{ "error": "Missing required field" }'
-					exit 1
-				fi
+				# "host" also accepts incomplete addresses like 1.2.3
+				case "$HOST" in
+					*[!0-9.]*) HOST_TYPE=host ;;
+					*)         HOST_TYPE=ip4addr ;;
+				esac
+
+				[ "$(uci -q get "network.${IFACE}.proto")" = "wireguard" ] || fail "Not a WireGuard interface"
+				[ -n "$DESC" ] || fail "Missing description"
+				validate_data "$HOST_TYPE" "$HOST" 2>/dev/null || fail "Invalid host"
+				validate_data 'and(port,min(1))' "$PORT" 2>/dev/null || fail "Invalid port"
+				[ ${#PUBKEY} -eq 44 ] && echo "$PUBKEY" | grep -qE '^[A-Za-z0-9+/]{43}=$' \
+					|| fail "Invalid public key"
 
 				require_no_unsaved_changes
 
@@ -286,29 +295,25 @@ case "$1" in
 				uci set "network.${SECTION}.allowed_ips=0.0.0.0/0"
 				uci set "network.${SECTION}.route_allowed_ips=1"
 				uci set "network.${SECTION}.disabled=1"
-				uci commit network
-				ubus call service event \
-					'{"type":"config.change","data":{"package":"network"}}' \
-					>/dev/null 2>&1 || true
+				save_network
 
-				printf '{ "result": "ok", "section": "%s" }' "$SECTION"
+				printf '{ "result": "ok" }'
 			;;
 
 			remove_peer)
 				PEER=$(echo "$ARGS" | jsonfilter -e "@.peer")
 
-				if [ -z "$PEER" ]; then
-					echo '{ "error": "Missing peer name" }'
-					exit 1
-				fi
+				case "$(uci -q get "network.${PEER}")" in
+					wireguard_*) ;;
+					*) fail "No such endpoint. Reload the page." ;;
+				esac
+				[ "$(uci -q get "network.${PEER}.disabled")" = "1" ] \
+					|| fail "The active endpoint cannot be deleted"
 
 				require_no_unsaved_changes
 
 				uci delete "network.${PEER}"
-				uci commit network
-				ubus call service event \
-					'{"type":"config.change","data":{"package":"network"}}' \
-					>/dev/null 2>&1 || true
+				save_network
 
 				printf '{ "result": "ok" }'
 			;;

@@ -6,6 +6,9 @@
 'require dom';
 'require fs';
 
+// A switch can take longer than the default 20 seconds
+L.env.rpctimeout = 60;
+
 const callApply = rpc.declare({
 	object: 'luci.wg-endpoints',
 	method: 'apply',
@@ -182,7 +185,10 @@ return view.extend({
 				throw new Error(res.error || _('Switching failed'));
 
 			if (!res.handshake) {
-				show(_('no handshake, back to') + ' ' + res.prev_desc, RED);
+				// The radio button that was checked when the page was opened
+				const prev = row.parentNode.querySelector('input[checked]');
+				show(_('no handshake, back to') + ' ' +
+					(prev ? prev.closest('tr').cells[1].firstElementChild.textContent : '-'), RED);
 				// The old server is restored in the background, this takes about 20 s
 				reloadAfter(22);
 				return;
@@ -226,10 +232,10 @@ return view.extend({
 
 	// ── Add peer ──────────────────────────────────────────────────────────────
 
-	_addPeer: function(ifname) {
+	_addPeer: function(ifname, checks) {
 		const val = function(id) {
 			const el = document.getElementById(id + '_' + ifname);
-			return el ? el.value.trim() : '';
+			return el.value = el.value.trim();
 		};
 
 		const desc   = val('ep_desc');
@@ -237,10 +243,8 @@ return view.extend({
 		const pubkey = val('ep_pubkey');
 		const port   = val('ep_port') || '51820';
 
-		if (!desc || !host || !pubkey) {
-			alert(_('Description, Host and Public Key are required.'));
-			return;
-		}
+		// Run all checks, so that every wrong field turns red
+		if (checks.filter(function(check) { return !check(); }).length) return;
 
 		callAddPeer(ifname, desc, host, pubkey, port)
 		.then(function(res) {
@@ -258,19 +262,23 @@ return view.extend({
 	// ── Render ────────────────────────────────────────────────────────────────
 
 	_renderAddForm: function(ifname) {
-		const self = this;
+		const self   = this;
+		const checks = [];
 
-		const field = function(id, label, placeholder, hint) {
+		const field = function(id, label, placeholder, hint, type, optional, validate) {
+			const input = E('input', {
+				'id':          id + '_' + ifname,
+				'class':       'cbi-input-text',
+				'type':        'text',
+				'placeholder': placeholder
+			});
+			checks.push(ui.addValidator(input, type, optional, validate));
+
 			return E('div', { 'class': 'cbi-value' }, [
 				E('label', { 'class': 'cbi-value-title' }, label),
 				E('div', { 'class': 'cbi-value-field' }, [
-					E('input', {
-						'id':          id + '_' + ifname,
-						'class':       'cbi-input-text',
-						'type':        'text',
-						'placeholder': placeholder
-					}),
-					hint ? E('div', { 'class': 'cbi-value-description' }, hint) : ''
+					input,
+					E('div', { 'class': 'cbi-value-description' }, hint)
 				])
 			]);
 		};
@@ -280,19 +288,22 @@ return view.extend({
 				_('+ Add endpoint for ') + ifname),
 			E('div', { 'class': 'cbi-section-node', 'style': 'margin-top:0.5em' }, [
 				field('ep_desc',   _('Description'), 'Romania Bucharest',
-					_('Display name for this endpoint')),
+					_('Display name for this endpoint'), 'string'),
 				field('ep_host',   _('Host'),        '1.2.3.4',
-					_('IP address or hostname of the VPN server')),
+					_('IP address or hostname of the VPN server'), 'host'),
 				field('ep_pubkey', _('Public Key'),  'base64 public key',
-					_('WireGuard public key of this server')),
+					_('WireGuard public key of this server'), 'string', false,
+					function(value) {
+						return /^[A-Za-z0-9+\/]{43}=$/.test(value) || _('Invalid Base64 key string');
+					}),
 				field('ep_port',   _('Port'),        '51820',
-					_('Leave empty for default 51820')),
+					_('Leave empty for default 51820'), 'and(port,min(1))', true),
 				E('div', { 'class': 'cbi-value' }, [
 					E('label', { 'class': 'cbi-value-title' }, ''),
 					E('div', { 'class': 'cbi-value-field' },
 						E('button', {
 							'class': 'btn cbi-button cbi-button-add',
-							'click': function() { self._addPeer(ifname); }
+							'click': function() { self._addPeer(ifname, checks); }
 						}, _('Add'))
 					)
 				])
@@ -336,16 +347,17 @@ return view.extend({
 					E('span', {}, [ p.desc ]), '\u00a0', self._renderLastAttempt(p),
 					E('small', { 'style': 'display:block' })
 				]),
-				E('td', { 'class': 'td', 'style': 'overflow-wrap:anywhere' }, p.host),
-				E('td', { 'class': 'td' }, p.port),
+				E('td', { 'class': 'td', 'style': 'overflow-wrap:anywhere' }, [ p.host ]),
+				E('td', { 'class': 'td' }, [ p.port ]),
 				E('td', { 'class': 'td' },
 					self._renderCopy(E('small', {}, p.pubkey.substring(0, 20) + '…'), p.pubkey)
 				),
 				E('td', { 'class': 'td public-ip' }, publicIp),
 				E('td', { 'class': 'td' }, p.disabled ? '-' : self._renderTransfer(transfer)),
-				E('td', { 'class': 'td' },
+				E('td', { 'class': 'td', 'title': p.disabled ? null : _('The active endpoint cannot be deleted') },
 					E('button', {
 						'class': 'btn cbi-button cbi-button-remove',
+						'disabled': p.disabled ? null : '',
 						'click': function() { self._deletePeer(p.name); }
 					}, _('Delete'))
 				)
