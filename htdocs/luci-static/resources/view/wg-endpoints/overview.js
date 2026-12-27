@@ -49,12 +49,15 @@ const BLUE  = 'var(--primary-color-high, #1976d2)';
 const GREEN = 'var(--success-color-high, #46b450)';
 const RED   = 'var(--error-color-high, #dc3232)';
 
-const icon = function(path) {
-	return '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" ' +
+// Icons take the color of the text around them
+const icon = function(path, width) {
+	return '<svg viewBox="0 0 ' + width + ' 16" height="14" fill="none" stroke="currentColor" ' +
 		'stroke-width="1.4" style="vertical-align:middle"><path d="' + path + '"/></svg>';
 };
-const PENCIL = icon('M2 14l1-4 8-8 3 3-8 8z');
-const TRASH  = icon('M2 4h12M6 4V2h4v2M3.5 4l.8 10h7.4l.8-10M6.5 7v4.5M9.5 7v4.5');
+const PENCIL = icon('M2 14l1-4 8-8 3 3-8 8z', 16);
+const TRASH  = icon('M2 4h12M6 4V2h4v2M3.5 4l.8 10h7.4l.8-10M6.5 7v4.5M9.5 7v4.5', 16);
+const HANDSHAKE = icon('M1 6.2L5 1.7l2.6 2.3-4 4.5zM23 6.2l-4-4.5L16.4 4l4 4.5zM7.4 4.4h3M16.6 4.4l-3.2-.9h-2L8.3 6.4c.6 1.3 2.2 1.4 3.2.5l1-.8 6 5.1' +
+	'M4 8l6.7 6c.9.8 1.9.6 2.5-.3 1 .5 2 .1 2.4-.9 1 .3 1.8-.3 2-1.2.9 0 1.4-.8 1-1.7L20 8', 24);
 
 return view.extend({
 
@@ -210,7 +213,8 @@ return view.extend({
 				return;
 			}
 
-			show(last, '🤝 ' + (res.wan_ip || _('handshake ok')), GREEN);
+			show(last, res.wan_ip || _('handshake ok'), GREEN);
+			last.firstChild.insertAdjacentHTML('afterbegin', HANDSHAKE + ' ');
 			row.parentNode.querySelectorAll('.public-ip').forEach(function(td) {
 				dom.content(td, '-');
 			});
