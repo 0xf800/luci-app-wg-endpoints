@@ -126,7 +126,7 @@ A POSIX shell script registered as an rpcd handler. Exposes five methods:
 |---|---|---|
 | `check_status` | `iface` | Returns PBR state, current WireGuard endpoint and last handshake time |
 | `apply` | `iface`, `peer` | Performs the full switch sequence with rollback support |
-| `get_active_peer` | `iface` | Returns the public key of the peer with the most recent handshake |
+| `get_transfer` | `iface` | Returns the bytes received and transmitted since the tunnel was started |
 | `add_peer` | `iface`, `desc`, `host`, `pubkey`, `port` | Adds a new peer section to `/etc/config/network` |
 | `remove_peer` | `peer` | Removes a peer section from `/etc/config/network` |
 
@@ -181,7 +181,7 @@ To enable persistent debug logs, copy them from `/tmp/` before the router reboot
 
 ## UCI Structure
 
-The app relies entirely on the standard OpenWrt WireGuard UCI schema. No extra config files are created. The only field it manages beyond standard peer configuration is:
+The app relies entirely on the standard OpenWrt WireGuard UCI schema. No extra config files are created; the result of the last switch to each server is kept in `/etc/wg-endpoints.last`. The only field it manages beyond standard peer configuration is:
 
 ```
 option disabled '1'    # peer is inactive (excluded from wg syncconf)
