@@ -15,6 +15,12 @@ msgstr "选择一个端点并点击切换端点。PBR 将被停止，接口重�
 msgid "Description"
 msgstr "描述"
 
+msgid "Last"
+msgstr "上次"
+
+msgid "more than one active peer, switching is off"
+msgstr "有多个活动对等节点，已禁用切换"
+
 msgid "Host"
 msgstr "主机"
 
@@ -54,8 +60,17 @@ msgstr "留空则使用默认端口 51820"
 msgid "Add"
 msgstr "添加"
 
-msgid "The active endpoint cannot be deleted"
-msgstr "无法删除活动端点"
+msgid "The active endpoint cannot be changed or deleted"
+msgstr "无法更改或删除活动端点"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Cancel"
+msgstr "取消"
 
 msgid "Invalid Base64 key string"
 msgstr "无效的 Base64 密钥字符串"
@@ -90,8 +105,11 @@ msgstr "握手成功"
 msgid "Current IP"
 msgstr "当前 IP"
 
-msgid "no handshake, back to"
-msgstr "握手失败，正在恢复到"
+msgid "no handshake"
+msgstr "握手失败"
+
+msgid "going back"
+msgstr "正在恢复"
 
 msgid "Switching failed"
 msgstr "切换失败"

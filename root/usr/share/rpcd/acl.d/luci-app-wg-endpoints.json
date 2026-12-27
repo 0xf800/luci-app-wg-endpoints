@@ -14,7 +14,7 @@
 		"write": {
 			"uci": [ "network" ],
 			"ubus": {
-				"luci.wg-endpoints": [ "apply", "add_peer", "remove_peer" ]
+				"luci.wg-endpoints": [ "apply", "save_peer", "remove_peer" ]
 			}
 		}
 	}

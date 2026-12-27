@@ -12,7 +12,7 @@ Switch between WireGuard servers from the OpenWrt web interface. If the new serv
 - Goes back to the previous server if there is no handshake within 10 seconds.
 - Shows when each server was last tried: green if it worked, red if it failed.
 - Shows the data transferred since the tunnel was started.
-- Adds and deletes servers.
+- Adds, edits and deletes servers.
 
 ## Status
 
@@ -42,7 +42,8 @@ Nothing is written to `/etc/config/network` until the new server works. A power 
 
 ## Good to know
 
-- One server per interface is active, the others have `option disabled '1'`. The active one cannot be deleted.
+- An interface with more than one active peer, like a server for your phones, is only mentioned on the page. A switch there is refused.
+- One server per interface is active, the others have `option disabled '1'`. The active one cannot be edited or deleted.
 - A switch is refused while there are unsaved network changes.
 - The last result for each server is kept in `/etc/wg-endpoints.last`, also after a firmware upgrade.
 - Every switch is in the system log: `logread -e wg-endpoints`
