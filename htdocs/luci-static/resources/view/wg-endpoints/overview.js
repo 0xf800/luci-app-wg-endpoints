@@ -20,6 +20,13 @@ const callGetTransfer = rpc.declare({
 	expect: {}
 });
 
+const callGetPublicIp = rpc.declare({
+	object: 'luci.wg-endpoints',
+	method: 'get_public_ip',
+	params: [ 'iface' ],
+	expect: {}
+});
+
 const callAddPeer = rpc.declare({
 	object: 'luci.wg-endpoints',
 	method: 'add_peer',
@@ -73,14 +80,15 @@ return view.extend({
 		return ifaces;
 	},
 
-	// 'sat26' in the last 7 days, then '12dec'
-	_dayLabel: function(date) {
+	// '17:11' today, 'sat26' in the last 7 days, then '12dec'
+	_timeLabel: function(date) {
 		const part = function(opt) {
 			return date.toLocaleDateString('en', opt).toLowerCase();
 		};
 		const days = Math.round(
 			(new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86400000
 		);
+		if (days < 1) return date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 		if (days < 7) return part({ weekday: 'short' }) + date.getDate();
 		return date.getDate() + part({ month: 'short' });
 	},
@@ -98,7 +106,7 @@ return view.extend({
 		return E('small', {
 			'style': 'color:' + (ok ? GREEN : RED),
 			'title': date.toLocaleString() + ' - ' + (ok ? _('successful') : _('failed'))
-		}, this._dayLabel(date));
+		}, this._timeLabel(date));
 	},
 
 	// Data since the tunnel was started, details on mouse over
@@ -111,8 +119,8 @@ return view.extend({
 	},
 
 	// navigator.clipboard works only over https, so copy from a hidden field
-	_copyKey: function(key, btn) {
-		const field = E('textarea', { 'style': 'position:fixed; opacity:0' }, key);
+	_copy: function(text, btn) {
+		const field = E('textarea', { 'style': 'position:fixed; opacity:0' }, text);
 		document.body.appendChild(field);
 		field.select();
 		if (document.execCommand('copy')) {
@@ -122,22 +130,42 @@ return view.extend({
 		field.remove();
 	},
 
+	// A short text on the left and a button that copies the full one on the right
+	_renderCopy: function(label, text) {
+		const self = this;
+		return E('div', { 'style': 'display:flex; justify-content:space-between; align-items:center; gap:0.5em' }, [
+			label,
+			E('button', {
+				'class': 'btn cbi-button',
+				'title': _('Copy'),
+				'click': function(ev) { self._copy(text, ev.currentTarget); }
+			}, '⧉')
+		]);
+	},
+
+	// How the world sees the tunnel, only for the active server
+	_renderPublicIp: function(ip, country) {
+		if (!ip) return '-';
+		return this._renderCopy(E('span', { 'style': 'white-space:nowrap; color:' + GREEN }, [ ip + ', ' + country ]), ip);
+	},
+
 	// ── Apply endpoint ────────────────────────────────────────────────────────
 
-	// The progress is shown in the row of the selected server, next to its name
+	// The progress is shown in the row of the selected server, below its name
 	_applyEndpoint: function(ifname, btn) {
+		const self = this;
 		const selected = document.querySelector(
 			'input[name="active_peer_' + ifname + '"]:checked'
 		);
 		if (!selected) return;
 
-		const cell   = selected.closest('tr').cells[1];
-		const before = cell.innerHTML;
-		const [ name, label ] = cell.children;
+		const row  = selected.closest('tr');
+		const cell = row.cells[1];
+		const name = cell.firstElementChild;
+		const status = cell.lastElementChild;
 		const show = function(text, color) {
-			label.textContent = text;
-			label.style.color = color;
-			label.title = '';
+			status.textContent = text;
+			status.style.color = color;
 		};
 		const reloadAfter = function(seconds) {
 			setTimeout(function() { window.location.reload(); }, seconds * 1000);
@@ -160,18 +188,19 @@ return view.extend({
 				return;
 			}
 
+			cell.classList.remove('spinning');
 			show(_('handshake ok'), GREEN);
-			setTimeout(function() {
-				cell.classList.remove('spinning');
-				show(res.wan_country
-					? _('current ip') + ': ' + res.wan_ip + ', ' + res.wan_country
-					: _('country not verified'), GREEN);
-				reloadAfter(6);
-			}, 2000);
+			row.parentNode.querySelectorAll('.public-ip').forEach(function(td) {
+				dom.content(td, '-');
+			});
+			dom.content(row.querySelector('.public-ip'),
+				self._renderPublicIp(res.wan_ip, res.wan_country));
+			reloadAfter(6);
 		})
 		.catch(function(e) {
 			cell.classList.remove('spinning');
-			cell.innerHTML = before;
+			name.style.color = '';
+			show('', '');
 			btn.disabled = false;
 			ui.addNotification(null, E('p', {}, [ e.message || String(e) ]), 'error');
 		});
@@ -281,12 +310,19 @@ return view.extend({
 				E('th', { 'class': 'th', 'style': 'width:12em; min-width:12em' }, _('Host')),
 				E('th', { 'class': 'th', 'style': 'width:4em' }, _('Port')),
 				E('th', { 'class': 'th' }, _('Public Key')),
+				E('th', { 'class': 'th', 'style': 'width:15em' }, _('Current IP')),
 				E('th', { 'class': 'th', 'style': 'width:7em' }, _('Transferred')),
 				E('th', { 'class': 'th', 'style': 'width:1%' }, _('Actions'))
 			])
 		]);
 
 		iface.peers.forEach(function(p) {
+			const publicIp = E('span', {}, p.disabled ? '-' : '…');
+			if (!p.disabled)
+				L.resolveDefault(callGetPublicIp(iface.name), {}).then(function(res) {
+					dom.content(publicIp, self._renderPublicIp(res.ip, res.country));
+				});
+
 			table.appendChild(E('tr', { 'class': 'tr' }, [
 				E('td', { 'class': 'td', 'style': 'width:2em' },
 					E('input', {
@@ -296,19 +332,16 @@ return view.extend({
 						'checked': !p.disabled ? 'checked' : null
 					})
 				),
-				E('td', { 'class': 'td' }, [ E('span', {}, [ p.desc ]), '\u00a0', self._renderLastAttempt(p) ]),
+				E('td', { 'class': 'td' }, [
+					E('span', {}, [ p.desc ]), '\u00a0', self._renderLastAttempt(p),
+					E('small', { 'style': 'display:block' })
+				]),
 				E('td', { 'class': 'td', 'style': 'overflow-wrap:anywhere' }, p.host),
 				E('td', { 'class': 'td' }, p.port),
 				E('td', { 'class': 'td' },
-					E('div', { 'style': 'display:flex; justify-content:space-between; align-items:center' }, [
-						E('small', {}, p.pubkey.substring(0, 20) + '…'),
-						E('button', {
-							'class': 'btn cbi-button',
-							'title': _('Copy'),
-							'click': function(ev) { self._copyKey(p.pubkey, ev.currentTarget); }
-						}, '⧉')
-					])
+					self._renderCopy(E('small', {}, p.pubkey.substring(0, 20) + '…'), p.pubkey)
 				),
+				E('td', { 'class': 'td public-ip' }, publicIp),
 				E('td', { 'class': 'td' }, p.disabled ? '-' : self._renderTransfer(transfer)),
 				E('td', { 'class': 'td' },
 					E('button', {
