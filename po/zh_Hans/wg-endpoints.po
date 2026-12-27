@@ -54,8 +54,11 @@ msgstr "留空则使用默认端口 51820"
 msgid "Add"
 msgstr "添加"
 
-msgid "Description, Host and Public Key are required."
-msgstr "描述、主机和公钥为必填项。"
+msgid "The active endpoint cannot be deleted"
+msgstr "无法删除活动端点"
+
+msgid "Invalid Base64 key string"
+msgstr "无效的 Base64 密钥字符串"
 
 msgid "Error: "
 msgstr "错误："

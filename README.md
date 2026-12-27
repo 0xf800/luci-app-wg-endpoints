@@ -42,9 +42,9 @@ Nothing is written to `/etc/config/network` until the new server works. A power 
 
 ## Good to know
 
-- One server per interface is active, the others have `option disabled '1'`.
+- One server per interface is active, the others have `option disabled '1'`. The active one cannot be deleted.
 - A switch is refused while there are unsaved network changes.
-- The last result for each server is kept in `/etc/wg-endpoints.last`.
+- The last result for each server is kept in `/etc/wg-endpoints.last`, also after a firmware upgrade.
 - Every switch is in the system log: `logread -e wg-endpoints`
 
 ## Development
