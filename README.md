@@ -27,7 +27,7 @@ This app reduces all of that to a single click.
 - **PBR integration** — automatically stops PBR before switching and restarts it after; works correctly even if PBR is not installed
 - **Auto-rollback** — if a handshake is not established within 10 seconds, the previous working endpoint is automatically restored
 - **Double-fail protection** — if rollback also fails, PBR is restarted regardless and a clear error is logged
-- **Live status panel** — real-time feedback during switching: PBR state, current endpoint, handshake result, public IP and country
+- **Progress next to the name** — trying, handshake result, public IP and country are shown in the row of the selected endpoint
 - **Public IP verification** — after a successful switch, queries `https://1.1.1.1/cdn-cgi/trace` (Cloudflare) through the WireGuard interface and shows the exit IP and country
 - **Add / Delete endpoints** — add new peers directly from the UI without touching config files
 - **System log integration** — all switch events are written to syslog via `logger` for persistent audit trail
@@ -137,7 +137,7 @@ All UCI writes go through the shell backend. The LuCI JavaScript layer never mod
 A standard LuCI view written in JavaScript. On load it reads `/etc/config/network` via the UCI API and renders one block per WireGuard interface. Each block contains:
 
 - A table of configured peers with radio button selection (active peer pre-selected)
-- A *Switch Endpoint* button with a live status panel showing each step
+- A *Switch Endpoint* button, the progress is shown next to the name of the endpoint
 - A collapsible *Add endpoint* form
 
 ---

@@ -57,65 +57,8 @@ msgstr "添加"
 msgid "Description, Host and Public Key are required."
 msgstr "描述、主机和公钥为必填项。"
 
-msgid "Please select an endpoint first."
-msgstr "请先选择一个端点。"
-
-msgid "Checking PBR and WireGuard status…"
-msgstr "正在检查 PBR 和 WireGuard 状态……"
-
-msgid "PBR installed"
-msgstr "PBR 已安装"
-
-msgid "active"
-msgstr "运行中"
-
-msgid "inactive"
-msgstr "未运行"
-
-msgid "Current endpoint: "
-msgstr "当前端点："
-
-msgid "Switching endpoint…"
-msgstr "正在切换端点……"
-
-msgid "Restarting interface "
-msgstr "正在重启接口 "
-
-msgid " restarted"
-msgstr " 已重启"
-
-msgid "Waiting for handshake (max 10s)…"
-msgstr "等待握手（最多 10 秒）……"
-
 msgid "Error: "
 msgstr "错误："
-
-msgid "PBR stopped"
-msgstr "PBR 已停止"
-
-msgid "Handshake OK — "
-msgstr "握手成功 — "
-
-msgid "Public IP: "
-msgstr "公网 IP："
-
-msgid "Public IP not verified"
-msgstr "未能验证公网 IP"
-
-msgid "PBR restarting in background…"
-msgstr "PBR 正在后台重启……"
-
-msgid "Handshake failed — rolling back to "
-msgstr "握手失败 — 正在回滚至 "
-
-msgid "Rollback running in background — check syslog for result."
-msgstr "回滚正在后台执行 — 请查看系统日志了解结果。"
-
-msgid "Handshake failed"
-msgstr "握手失败"
-
-msgid "Switching failed — activate debug logs and try again in a few minutes."
-msgstr "切换失败 — 请开启调试日志后稍等片刻再试。"
 
 msgid "successful"
 msgstr "成功"
@@ -134,3 +77,21 @@ msgstr "已发送数据"
 
 msgid "Copy"
 msgstr "复制"
+
+msgid "trying"
+msgstr "正在尝试"
+
+msgid "handshake ok"
+msgstr "握手成功"
+
+msgid "current ip"
+msgstr "当前 IP"
+
+msgid "country not verified"
+msgstr "未能验证国家/地区"
+
+msgid "no handshake, back to"
+msgstr "握手失败，正在恢复到"
+
+msgid "Switching failed"
+msgstr "切换失败"
