@@ -1,6 +1,6 @@
 #!/bin/sh
 # WireGuard endpoint switcher backend for LuCI
-# Methods: apply, get_transfer, add_peer, remove_peer
+# Methods: apply, get_transfer, get_public_ip, add_peer, remove_peer
 
 pbr_installed() {
 	[ -x /etc/init.d/pbr ] && return 0
@@ -103,6 +103,7 @@ case "$1" in
 		echo '{
 			"apply":           { "iface": "string", "peer": "string" },
 			"get_transfer":    { "iface": "string" },
+			"get_public_ip":   { "iface": "string" },
 			"add_peer":        { "iface": "string", "desc": "string", "host": "string", "pubkey": "string", "port": "string" },
 			"remove_peer":     { "peer": "string" }
 		}'
@@ -252,6 +253,12 @@ case "$1" in
 				IFACE=$(echo "$ARGS" | jsonfilter -e "@.iface")
 				wg show "$IFACE" transfer 2>/dev/null \
 					| awk '{ rx += $2; tx += $3 } END { printf "{ \"rx\": %.0f, \"tx\": %.0f }", rx, tx }'
+			;;
+
+			get_public_ip)
+				IFACE=$(echo "$ARGS" | jsonfilter -e "@.iface")
+				get_public_ip
+				printf '{ "ip": "%s", "country": "%s" }' "$WAN_IP" "$WAN_COUNTRY"
 			;;
 
 			add_peer)

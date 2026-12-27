@@ -7,7 +7,8 @@ Switch between WireGuard servers from the OpenWrt web interface. If the new serv
 ## What it does
 
 - Lists all servers of every WireGuard interface, one table per interface.
-- Switches to another server with one click and shows the new public IP and country.
+- Switches to another server with one click.
+- Shows the current public IP and country of the active server, checked through the tunnel at `1.1.1.1` each time the page is opened.
 - Goes back to the previous server if there is no handshake within 10 seconds.
 - Shows when each server was last tried: green if it worked, red if it failed.
 - Shows the data transferred since the tunnel was started.

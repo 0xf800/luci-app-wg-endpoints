@@ -84,11 +84,8 @@ msgstr "正在尝试"
 msgid "handshake ok"
 msgstr "握手成功"
 
-msgid "current ip"
+msgid "Current IP"
 msgstr "当前 IP"
-
-msgid "country not verified"
-msgstr "未能验证国家/地区"
 
 msgid "no handshake, back to"
 msgstr "握手失败，正在恢复到"
