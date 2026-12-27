@@ -20,6 +20,13 @@ const callApply = rpc.declare({
 	expect: {}
 });
 
+const callGetTransfer = rpc.declare({
+	object: 'luci.wg-endpoints',
+	method: 'get_transfer',
+	params: [ 'iface' ],
+	expect: {}
+});
+
 const callAddPeer = rpc.declare({
 	object: 'luci.wg-endpoints',
 	method: 'add_peer',
@@ -84,7 +91,11 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			fs.lines('/etc/wg-endpoints.last'),
-			uci.load('network')
+			uci.load('network').then(L.bind(function() {
+				return Promise.all(this.getWgInterfaces().map(function(iface) {
+					return L.resolveDefault(callGetTransfer(iface.name), {});
+				}));
+			}, this))
 		]);
 	},
 
@@ -153,6 +164,27 @@ return view.extend({
 			'style': 'color:' + (ok ? 'var(--success-color-high, #46b450)' : 'var(--error-color-high, #dc3232)'),
 			'title': date.toLocaleString() + ' - ' + (ok ? _('successful') : _('failed'))
 		}, this._dayLabel(date));
+	},
+
+	// Data since the tunnel was started, details on mouse over
+	_renderTransfer: function(transfer) {
+		if (transfer.rx == null) return '-';
+		return E('span', {
+			'title': _('Data Received') + ': ' + '%1024.2mB'.format(transfer.rx) + '\n' +
+				_('Data Transmitted') + ': ' + '%1024.2mB'.format(transfer.tx)
+		}, '%1024.2mB'.format(transfer.rx + transfer.tx));
+	},
+
+	// navigator.clipboard works only over https, so copy from a hidden field
+	_copyKey: function(key, btn) {
+		const field = E('textarea', { 'style': 'position:fixed; opacity:0' }, key);
+		document.body.appendChild(field);
+		field.select();
+		if (document.execCommand('copy')) {
+			btn.textContent = '✓';
+			setTimeout(function() { btn.textContent = '⧉'; }, 1000);
+		}
+		field.remove();
 	},
 
 	// ── Status panel helpers ──────────────────────────────────────────────────
@@ -385,17 +417,18 @@ return view.extend({
 		]);
 	},
 
-	renderIface: function(iface) {
+	renderIface: function(iface, transfer) {
 		const self = this;
 
 		const table = E('table', { 'class': 'table cbi-section-table' }, [
 			E('tr', { 'class': 'tr table-titles' }, [
 				E('th', { 'class': 'th', 'style': 'width:2em' }, ''),
-				E('th', { 'class': 'th' }, _('Description')),
-				E('th', { 'class': 'th' }, _('Host')),
-				E('th', { 'class': 'th' }, _('Port')),
+				E('th', { 'class': 'th', 'style': 'width:16em' }, _('Description')),
+				E('th', { 'class': 'th', 'style': 'width:12em; min-width:12em' }, _('Host')),
+				E('th', { 'class': 'th', 'style': 'width:4em' }, _('Port')),
 				E('th', { 'class': 'th' }, _('Public Key')),
-				E('th', { 'class': 'th' }, _('Actions'))
+				E('th', { 'class': 'th', 'style': 'width:7em' }, _('Transferred')),
+				E('th', { 'class': 'th', 'style': 'width:1%' }, _('Actions'))
 			])
 		]);
 
@@ -409,12 +442,20 @@ return view.extend({
 						'checked': !p.disabled ? 'checked' : null
 					})
 				),
-				E('td', { 'class': 'td' }, [ p.desc, ' ', self._renderLastAttempt(p) ]),
-				E('td', { 'class': 'td' }, p.host),
+				E('td', { 'class': 'td' }, [ p.desc, '\u00a0', self._renderLastAttempt(p) ]),
+				E('td', { 'class': 'td', 'style': 'overflow-wrap:anywhere' }, p.host),
 				E('td', { 'class': 'td' }, p.port),
-				E('td', { 'class': 'td',
-					'style': 'font-size:0.8em; word-break:break-all; max-width:150px' },
-					p.pubkey.substring(0, 20) + '…'),
+				E('td', { 'class': 'td' },
+					E('div', { 'style': 'display:flex; justify-content:space-between; align-items:center' }, [
+						E('small', {}, p.pubkey.substring(0, 20) + '…'),
+						E('button', {
+							'class': 'btn cbi-button',
+							'title': _('Copy'),
+							'click': function(ev) { self._copyKey(p.pubkey, ev.currentTarget); }
+						}, '⧉')
+					])
+				),
+				E('td', { 'class': 'td' }, p.disabled ? '-' : self._renderTransfer(transfer)),
 				E('td', { 'class': 'td' },
 					E('button', {
 						'class': 'btn cbi-button cbi-button-remove',
@@ -440,7 +481,7 @@ return view.extend({
 		return container;
 	},
 
-	render: function([ lastAttempts ]) {
+	render: function([ lastAttempts, transfers ]) {
 		this._lastAttempts = lastAttempts;
 		this._injectCSS();
 		const self   = this;
@@ -459,7 +500,7 @@ return view.extend({
 			E('p', { 'class': 'cbi-section-descr' },
 				_('Select an endpoint and click Switch Endpoint. ' +
 				  'PBR will be stopped, interface restarted, then PBR restarted automatically.')),
-			...ifaces.map(function(iface) { return self.renderIface(iface); })
+			...ifaces.map(function(iface, i) { return self.renderIface(iface, transfers[i]); })
 		]);
 	},
 

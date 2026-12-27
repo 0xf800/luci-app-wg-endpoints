@@ -126,7 +126,7 @@ A POSIX shell script registered as an rpcd handler. Exposes five methods:
 |---|---|---|
 | `check_status` | `iface` | Returns PBR state, current WireGuard endpoint and last handshake time |
 | `apply` | `iface`, `peer` | Performs the full switch sequence with rollback support |
-| `get_active_peer` | `iface` | Returns the public key of the peer with the most recent handshake |
+| `get_transfer` | `iface` | Returns the bytes received and transmitted since the tunnel was started |
 | `add_peer` | `iface`, `desc`, `host`, `pubkey`, `port` | Adds a new peer section to `/etc/config/network` |
 | `remove_peer` | `peer` | Removes a peer section from `/etc/config/network` |
 

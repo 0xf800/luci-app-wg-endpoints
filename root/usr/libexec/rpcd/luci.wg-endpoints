@@ -1,6 +1,6 @@
 #!/bin/sh
 # WireGuard endpoint switcher backend for LuCI
-# Methods: check_status, apply, get_active_peer, add_peer, remove_peer
+# Methods: check_status, apply, get_transfer, add_peer, remove_peer
 
 LOGFILE="/tmp/wgdebug_$(date +%Y%m%d_%H%M%S).log"
 
@@ -122,7 +122,7 @@ case "$1" in
 		echo '{
 			"check_status":    { "iface": "string" },
 			"apply":           { "iface": "string", "peer": "string" },
-			"get_active_peer": { "iface": "string" },
+			"get_transfer":    { "iface": "string" },
 			"add_peer":        { "iface": "string", "desc": "string", "host": "string", "pubkey": "string", "port": "string" },
 			"remove_peer":     { "peer": "string" }
 		}'
@@ -326,11 +326,11 @@ case "$1" in
 				fi
 			;;
 
-			get_active_peer)
+			get_transfer)
+				# Bytes since the tunnel was started, counted by WireGuard
 				IFACE=$(echo "$ARGS" | jsonfilter -e "@.iface")
-				KEY=$(wg show "$IFACE" latest-handshakes 2>/dev/null \
-					| awk '$2 > 0 {print $1}' | head -1)
-				printf '{ "active_key": "%s" }' "${KEY:-}"
+				wg show "$IFACE" transfer 2>/dev/null \
+					| awk '{ rx += $2; tx += $3 } END { printf "{ \"rx\": %.0f, \"tx\": %.0f }", rx, tx }'
 			;;
 
 			add_peer)
