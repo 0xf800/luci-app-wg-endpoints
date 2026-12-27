@@ -31,7 +31,6 @@ This app reduces all of that to a single click.
 - **Public IP verification** — after a successful switch, queries `https://1.1.1.1/cdn-cgi/trace` (Cloudflare) through the WireGuard interface and shows the exit IP and country
 - **Add / Delete endpoints** — add new peers directly from the UI without touching config files
 - **System log integration** — all switch events are written to syslog via `logger` for persistent audit trail
-- **Debug logs** — detailed per-operation log saved to `/tmp/wgdebug_<timestamp>.log` including PBR process IDs, UCI state snapshots and timing
 
 ---
 
@@ -120,11 +119,10 @@ The files installed above live in the router's overlay filesystem and will **not
 
 ### Backend (`luci.wg-endpoints`)
 
-A POSIX shell script registered as an rpcd handler. Exposes five methods:
+A POSIX shell script registered as an rpcd handler. Exposes four methods:
 
 | Method | Parameters | Description |
 |---|---|---|
-| `check_status` | `iface` | Returns PBR state, current WireGuard endpoint and last handshake time |
 | `apply` | `iface`, `peer` | Performs the full switch sequence with rollback support |
 | `get_transfer` | `iface` | Returns the bytes received and transmitted since the tunnel was started |
 | `add_peer` | `iface`, `desc`, `host`, `pubkey`, `port` | Adds a new peer section to `/etc/config/network` |
@@ -148,14 +146,14 @@ All switch events are written to syslog with tag `wg-endpoints`:
 
 ```
 wg-endpoints: switching endpoint initiated for wgshark - PBR detected, stopping
-wg-endpoints: endpoint changed to: Vienna; active public ip for wgshark: 89.187.168.57, Austria
+wg-endpoints: endpoint changed to: Vienna; active public ip for wgshark: 89.187.168.57, AT; took 13s
 wg-endpoints: PBR started - done, switch duration 13s
 ```
 
 Rollback:
 ```
 wg-endpoints: handshake with Berlin failed, switching back to sofia surf
-wg-endpoints: handshake failed, reverted to sofia surf: OK; active public ip for wgshark: 185.9.16.110, Bulgaria
+wg-endpoints: handshake failed, reverted to sofia surf: OK; active public ip for wgshark: 185.9.16.110, BG; took 16s
 ```
 
 Double fail:
@@ -163,19 +161,10 @@ Double fail:
 wg-endpoints: ERROR: switching failed, no active endpoint, check logs
 ```
 
----
-
-## Debug Logs
-
-Each operation writes a detailed log to `/tmp/wgdebug_<YYYYMMDD_HHMMSS>.log` containing:
-
-- PBR process IDs at each step
-- Full UCI state snapshot after commit
-- Handshake timing
-- Public IP lookup result
-- Rollback sequence if triggered
-
-To enable persistent debug logs, copy them from `/tmp/` before the router reboots (they do not survive reboot).
+If the public IP is not received, the last `curl` error is written too:
+```
+wg-endpoints: public ip check failed: curl: (35) ...
+```
 
 ---
 

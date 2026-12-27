@@ -7,7 +7,7 @@ LUCI_TITLE:=WireGuard Endpoint Switcher
 LUCI_DEPENDS:=+luci-base +wireguard-tools +curl +jsonfilter
 
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=7
+PKG_RELEASE:=8
 
 include $(TOPDIR)/feeds/luci/luci.mk
 
