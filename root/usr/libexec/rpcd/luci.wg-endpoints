@@ -23,6 +23,14 @@ pbr_running() {
 	return 1
 }
 
+# A new endpoint stays unsaved until it works, see apply.
+# Stop if there are unsaved changes, so they are not saved or lost by mistake
+require_no_unsaved_changes() {
+	[ -z "$(uci changes network)" ] && return 0
+	echo '{ "error": "Another switch is running or there are unsaved network changes. Try again in a minute." }'
+	exit 1
+}
+
 # Wait for WireGuard handshake, max $1 seconds
 # Sets HANDSHAKE_OK=1 and ACTIVE_KEY on success
 wait_handshake() {
@@ -149,6 +157,8 @@ case "$1" in
 					exit 1
 				fi
 
+				require_no_unsaved_changes
+
 				START_TIME=$(date +%s)
 
 				# Step 1: load config, find previous active peer
@@ -167,7 +177,7 @@ case "$1" in
 					2>/dev/null || echo "$PREV_PEER")
 				log "Previous active peer: $PREV_PEER ($PREV_DESC)"
 
-				# Step 2: set disabled flags for new peer
+				# Step 2: select the new peer, but do not save it yet
 				set_peer_state() {
 					local section="$1"
 					if [ "$section" = "$PEER" ]; then
@@ -181,16 +191,9 @@ case "$1" in
 					2>/dev/null || echo "$PEER")
 				log "UCI: activated peer $PEER ($PEER_DESC), disabled others"
 
-				# Step 3: commit UCI
-				log "UCI commit network"
-				uci commit network >> "$LOGFILE" 2>&1
-				ubus call service event \
-					'{"type":"config.change","data":{"package":"network"}}' \
-					>/dev/null 2>&1 || true
-				log "UCI commit done"
 				uci show network | grep "wireguard_${IFACE}" >> "$LOGFILE" 2>&1
 
-				# Step 4: stop PBR if active
+				# Step 3: stop PBR if active
 				PBR_WAS_ACTIVE=0
 				if pbr_installed && pbr_running; then
 					PBR_WAS_ACTIVE=1
@@ -205,7 +208,7 @@ case "$1" in
 					log "PBR not active, skipping stop"
 				fi
 
-				# Step 5: restart interface and wait for handshake
+				# Step 4: restart interface and wait for handshake
 				restart_iface
 				log "Waiting for handshake (max 10s)"
 				wait_handshake 10
@@ -213,6 +216,10 @@ case "$1" in
 				DURATION=$(( $(date +%s) - START_TIME ))
 
 				if [ "$HANDSHAKE_OK" -eq 1 ]; then
+					# The new peer works, save it
+					uci commit network
+					log "UCI commit done"
+
 					# Wait for routing to stabilize before IP lookup
 					sleep 2
 					# Get public IP synchronously — included in response to JS
@@ -265,23 +272,9 @@ case "$1" in
 						log "=== ROLLBACK to $PREV_PEER ($PREV_DESC) ==="
 						log "PBR pids at rollback start: $(pgrep -x pbr | tr '\n' ' ' || echo 'none')"
 
-						. /lib/functions.sh
-						config_load network
-
-						rollback_peer_state() {
-							local section="$1"
-							if [ "$section" = "$PREV_PEER" ]; then
-								uci set "network.${section}.disabled=0"
-							else
-								uci set "network.${section}.disabled=1"
-							fi
-						}
-						config_foreach rollback_peer_state "wireguard_${IFACE}"
-						uci commit network >> "$LOGFILE" 2>&1
-						ubus call service event \
-							'{"type":"config.change","data":{"package":"network"}}' \
-							>/dev/null 2>&1 || true
-						log "Rollback UCI committed"
+						# Nothing was saved, so this brings back the last working settings
+						uci revert network
+						log "Unsaved changes reverted"
 
 						restart_iface
 						log "Waiting for rollback handshake (max 10s)"
@@ -339,6 +332,8 @@ case "$1" in
 					exit 1
 				fi
 
+				require_no_unsaved_changes
+
 				SECTION=$(uci add network "wireguard_${IFACE}")
 				uci set "network.${SECTION}.description=${DESC}"
 				uci set "network.${SECTION}.endpoint_host=${HOST}"
@@ -363,6 +358,8 @@ case "$1" in
 					echo '{ "error": "Missing peer name" }'
 					exit 1
 				fi
+
+				require_no_unsaved_changes
 
 				uci delete "network.${PEER}"
 				uci commit network
