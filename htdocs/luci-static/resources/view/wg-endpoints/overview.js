@@ -6,13 +6,6 @@
 'require dom';
 'require fs';
 
-const callCheckStatus = rpc.declare({
-	object: 'luci.wg-endpoints',
-	method: 'check_status',
-	params: [ 'iface' ],
-	expect: {}
-});
-
 const callApply = rpc.declare({
 	object: 'luci.wg-endpoints',
 	method: 'apply',
@@ -41,50 +34,10 @@ const callRemovePeer = rpc.declare({
 	expect: {}
 });
 
-const STATUS_CSS = `
-.wge-status-panel {
-	margin: 1em 0;
-	padding: 0.5em 1em;
-	border: 1px solid #ccc;
-	border-radius: 4px;
-	background: #f9f9f9;
-	font-family: monospace;
-	font-size: 0.9em;
-	min-height: 2em;
-}
-.wge-status-line {
-	display: flex;
-	align-items: center;
-	gap: 0.5em;
-	padding: 2px 0;
-}
-.wge-status-line.ok     { color: #46b450; }
-.wge-status-line.warn   { color: #ffba00; }
-.wge-status-line.error  {
-	color: #fff;
-	background: #dc3232;
-	padding: 4px 8px;
-	border-radius: 3px;
-	margin-top: 4px;
-}
-.wge-status-line.info   { color: #555; }
-.wge-status-line.notice {
-	color: #fff;
-	background: #ffba00;
-	padding: 4px 8px;
-	border-radius: 3px;
-	margin-top: 4px;
-}
-.wge-spinner {
-	display: inline-block;
-	width: 12px; height: 12px;
-	border: 2px solid #ccc;
-	border-top-color: #46b450;
-	border-radius: 50%;
-	animation: wge-spin 0.8s linear infinite;
-}
-@keyframes wge-spin { to { transform: rotate(360deg); } }
-`;
+// Colors of the LuCI theme, with a fallback for themes without them
+const BLUE  = 'var(--primary-color-high, #1976d2)';
+const GREEN = 'var(--success-color-high, #46b450)';
+const RED   = 'var(--error-color-high, #dc3232)';
 
 return view.extend({
 
@@ -97,14 +50,6 @@ return view.extend({
 				}));
 			}, this))
 		]);
-	},
-
-	_injectCSS: function() {
-		if (document.getElementById('wge-style')) return;
-		const s = document.createElement('style');
-		s.id = 'wge-style';
-		s.textContent = STATUS_CSS;
-		document.head.appendChild(s);
 	},
 
 	getWgInterfaces: function() {
@@ -128,16 +73,6 @@ return view.extend({
 		return ifaces;
 	},
 
-	// Turn a country code (NL) into a name (Netherlands)
-	_countryName: function(code) {
-		try {
-			return new Intl.DisplayNames([ document.documentElement.lang || 'en' ],
-				{ type: 'region' }).of(code);
-		} catch (e) {
-			return code;
-		}
-	},
-
 	// 'sat26' in the last 7 days, then '12dec'
 	_dayLabel: function(date) {
 		const part = function(opt) {
@@ -155,13 +90,13 @@ return view.extend({
 		const line = this._lastAttempts.find(function(l) {
 			return l.startsWith(peer.pubkey + ' ' + peer.host + ' ');
 		});
-		if (!line) return '';
+		if (!line) return E('small');
 
 		const [ time, result ] = line.split(' ').slice(-2);
 		const date = new Date(time * 1000);
 		const ok   = result === 'ok';
 		return E('small', {
-			'style': 'color:' + (ok ? 'var(--success-color-high, #46b450)' : 'var(--error-color-high, #dc3232)'),
+			'style': 'color:' + (ok ? GREEN : RED),
 			'title': date.toLocaleString() + ' - ' + (ok ? _('successful') : _('failed'))
 		}, this._dayLabel(date));
 	},
@@ -187,139 +122,58 @@ return view.extend({
 		field.remove();
 	},
 
-	// ── Status panel helpers ──────────────────────────────────────────────────
-
-	_statusPanel: null,
-
-	_initPanel: function(container) {
-		let panel = container.querySelector('.wge-status-panel');
-		if (!panel) {
-			panel = E('div', { 'class': 'wge-status-panel' });
-			container.appendChild(panel);
-		}
-		panel.innerHTML = '';
-		this._statusPanel = panel;
-	},
-
-	_addLine: function(text, type, spinner) {
-		if (!this._statusPanel) return;
-		const icon = { ok: '✓', warn: '⚠', error: '✗', info: '…', notice: '⚠' }[type] || '·';
-		const line = E('div', { 'class': 'wge-status-line ' + (type || 'info') }, [
-			spinner ? E('span', { 'class': 'wge-spinner' }) : E('span', {}, icon),
-			E('span', {}, ' ' + text)
-		]);
-		this._statusPanel.appendChild(line);
-	},
-
-	_clearSpinners: function() {
-		if (!this._statusPanel) return;
-		this._statusPanel.querySelectorAll('.wge-status-line.info').forEach(function(l) {
-			l.remove();
-		});
-	},
-
 	// ── Apply endpoint ────────────────────────────────────────────────────────
 
-	_applyEndpoint: function(ifname, container) {
-		const self     = this;
+	// The progress is shown in the row of the selected server, next to its name
+	_applyEndpoint: function(ifname, btn) {
 		const selected = document.querySelector(
 			'input[name="active_peer_' + ifname + '"]:checked'
 		);
+		if (!selected) return;
 
-		if (!selected) {
-			self._initPanel(container);
-			self._addLine(_('Please select an endpoint first.'), 'warn');
-			return;
-		}
+		const cell   = selected.closest('tr').cells[1];
+		const before = cell.innerHTML;
+		const [ name, label ] = cell.children;
+		const show = function(text, color) {
+			label.textContent = text;
+			label.style.color = color;
+			label.title = '';
+		};
+		const reloadAfter = function(seconds) {
+			setTimeout(function() { window.location.reload(); }, seconds * 1000);
+		};
 
-		const btn = container.querySelector('.wge-apply-btn-' + ifname);
-		if (btn) btn.disabled = true;
+		btn.disabled = true;
+		cell.classList.add('spinning');
+		name.style.color = BLUE;
+		show(_('trying'), BLUE);
 
-		self._initPanel(container);
-		self._addLine(_('Checking PBR and WireGuard status…'), 'info', true);
-
-		callCheckStatus(ifname)
-		.then(function(st) {
-			self._clearSpinners();
-
-			if (st.pbr_installed) {
-				self._addLine(
-					_('PBR installed') + ' — ' + (st.pbr_active ? _('active') : _('inactive')),
-					st.pbr_active ? 'ok' : 'warn'
-				);
-			}
-			if (st.wg_endpoint) {
-				self._addLine(
-					_('Current endpoint: ') + st.wg_endpoint +
-					(st.wg_handshake ? ' — ' + st.wg_handshake : ''),
-					'info'
-				);
-			}
-
-			self._addLine(_('Switching endpoint…'), 'info', true);
-			self._addLine(_('Restarting interface ') + ifname + '…', 'info', true);
-			self._addLine(_('Waiting for handshake (max 10s)…'), 'info', true);
-
-			return callApply(ifname, selected.value);
-		})
+		callApply(ifname, selected.value)
 		.then(function(res) {
-			self._clearSpinners();
+			if (!res.result)
+				throw new Error(res.error || _('Switching failed'));
 
-			if (res.error) {
-				self._addLine(_('Error: ') + res.error, 'error');
-				if (btn) btn.disabled = false;
+			if (!res.handshake) {
+				show(_('no handshake, back to') + ' ' + res.prev_desc, RED);
+				// The old server is restored in the background, this takes about 20 s
+				reloadAfter(22);
 				return;
 			}
 
-			if (res.handshake) {
-				// Success
-				if (res.pbr_was_active)
-					self._addLine(_('PBR stopped'), 'ok');
-				self._addLine(_('Interface ') + ifname + _(' restarted'), 'ok');
-				self._addLine(
-					_('Handshake OK — ') + String(res.active_key).substring(0, 16) + '…',
-					'ok'
-				);
-				if (res.wan_ip)
-					self._addLine(
-						_('Public IP: ') + res.wan_ip + ', ' + self._countryName(res.wan_country),
-						'ok'
-					);
-				else
-					self._addLine(_('Public IP not verified'), 'warn');
-				if (res.pbr_was_active)
-					self._addLine(_('PBR restarting in background…'), 'ok');
-				// Leave time to read the result
-				setTimeout(function() { window.location.reload(); }, 6000);
-
-			} else if (res.rolling_back) {
-				// Handshake failed, rollback initiated in background
-				self._addLine(_('Interface ') + ifname + _(' restarted'), 'ok');
-				self._addLine(
-					_('Handshake failed — rolling back to ') + res.prev_desc + '…',
-					'notice'
-				);
-				self._addLine(
-					_('Rollback running in background — check syslog for result.'),
-					'info'
-				);
-				// Reload after rollback completes (~20s)
-				setTimeout(function() { window.location.reload(); }, 22000);
-
-			} else {
-				// Switching failed — double fail already handled in background
-				self._addLine(_('Handshake failed'), 'error');
-				self._addLine(
-					_('Switching failed — activate debug logs and try again in a few minutes.'),
-					'error'
-				);
-				if (btn) btn.disabled = false;
-			}
+			show(_('handshake ok'), GREEN);
+			setTimeout(function() {
+				cell.classList.remove('spinning');
+				show(res.wan_country
+					? _('current ip') + ': ' + res.wan_ip + ', ' + res.wan_country
+					: _('country not verified'), GREEN);
+				reloadAfter(6);
+			}, 2000);
 		})
 		.catch(function(e) {
-			self._clearSpinners();
-			self._addLine(_('Error: ') + (e.message || String(e)), 'error');
-			if (btn) btn.disabled = false;
+			cell.classList.remove('spinning');
+			cell.innerHTML = before;
+			btn.disabled = false;
+			ui.addNotification(null, E('p', {}, [ e.message || String(e) ]), 'error');
 		});
 	},
 
@@ -442,7 +296,7 @@ return view.extend({
 						'checked': !p.disabled ? 'checked' : null
 					})
 				),
-				E('td', { 'class': 'td' }, [ p.desc, '\u00a0', self._renderLastAttempt(p) ]),
+				E('td', { 'class': 'td' }, [ E('span', {}, [ p.desc ]), '\u00a0', self._renderLastAttempt(p) ]),
 				E('td', { 'class': 'td', 'style': 'overflow-wrap:anywhere' }, p.host),
 				E('td', { 'class': 'td' }, p.port),
 				E('td', { 'class': 'td' },
@@ -471,8 +325,8 @@ return view.extend({
 		container.appendChild(
 			E('div', { 'style': 'margin-top:0.8em' },
 				E('button', {
-					'class': 'btn cbi-button-apply wge-apply-btn-' + iface.name,
-					'click': function() { self._applyEndpoint(iface.name, container); }
+					'class': 'btn cbi-button-apply',
+					'click': function(ev) { self._applyEndpoint(iface.name, ev.currentTarget); }
 				}, _('Switch Endpoint'))
 			)
 		);
@@ -483,7 +337,6 @@ return view.extend({
 
 	render: function([ lastAttempts, transfers ]) {
 		this._lastAttempts = lastAttempts;
-		this._injectCSS();
 		const self   = this;
 		const ifaces = this.getWgInterfaces();
 
