@@ -4,6 +4,7 @@
 'require rpc';
 'require ui';
 'require dom';
+'require fs';
 
 const callCheckStatus = rpc.declare({
 	object: 'luci.wg-endpoints',
@@ -81,7 +82,10 @@ const STATUS_CSS = `
 return view.extend({
 
 	load: function() {
-		return uci.load('network');
+		return Promise.all([
+			fs.lines('/etc/wg-endpoints.last'),
+			uci.load('network')
+		]);
 	},
 
 	_injectCSS: function() {
@@ -121,6 +125,34 @@ return view.extend({
 		} catch (e) {
 			return code;
 		}
+	},
+
+	// 'sat26' in the last 7 days, then '12dec'
+	_dayLabel: function(date) {
+		const part = function(opt) {
+			return date.toLocaleDateString('en', opt).toLowerCase();
+		};
+		const days = Math.round(
+			(new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86400000
+		);
+		if (days < 7) return part({ weekday: 'short' }) + date.getDate();
+		return date.getDate() + part({ month: 'short' });
+	},
+
+	// When the server was last tried: green if it worked, red if it failed
+	_renderLastAttempt: function(peer) {
+		const line = this._lastAttempts.find(function(l) {
+			return l.startsWith(peer.pubkey + ' ' + peer.host + ' ');
+		});
+		if (!line) return '';
+
+		const [ time, result ] = line.split(' ').slice(-2);
+		const date = new Date(time * 1000);
+		const ok   = result === 'ok';
+		return E('small', {
+			'style': 'color:' + (ok ? 'var(--success-color-high, #46b450)' : 'var(--error-color-high, #dc3232)'),
+			'title': date.toLocaleString() + ' - ' + (ok ? _('successful') : _('failed'))
+		}, this._dayLabel(date));
 	},
 
 	// ── Status panel helpers ──────────────────────────────────────────────────
@@ -377,7 +409,7 @@ return view.extend({
 						'checked': !p.disabled ? 'checked' : null
 					})
 				),
-				E('td', { 'class': 'td' }, p.desc),
+				E('td', { 'class': 'td' }, [ p.desc, ' ', self._renderLastAttempt(p) ]),
 				E('td', { 'class': 'td' }, p.host),
 				E('td', { 'class': 'td' }, p.port),
 				E('td', { 'class': 'td',
@@ -408,7 +440,8 @@ return view.extend({
 		return container;
 	},
 
-	render: function() {
+	render: function([ lastAttempts ]) {
+		this._lastAttempts = lastAttempts;
 		this._injectCSS();
 		const self   = this;
 		const ifaces = this.getWgInterfaces();

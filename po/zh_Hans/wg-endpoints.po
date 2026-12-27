@@ -116,3 +116,9 @@ msgstr "握手失败"
 
 msgid "Switching failed — activate debug logs and try again in a few minutes."
 msgstr "切换失败 — 请开启调试日志后稍等片刻再试。"
+
+msgid "successful"
+msgstr "成功"
+
+msgid "failed"
+msgstr "失败"

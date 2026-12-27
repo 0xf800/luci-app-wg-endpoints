@@ -31,6 +31,19 @@ require_no_unsaved_changes() {
 	exit 1
 }
 
+# Remember the result of the last switch to $PEER, $1 is ok or fail
+# One line per server: public key, host, time, result
+save_last_attempt() {
+	local file="/etc/wg-endpoints.last"
+	local server
+	server="$(uci -q get "network.${PEER}.public_key") $(uci -q get "network.${PEER}.endpoint_host")"
+	{
+		grep -svF "$server " "$file"
+		echo "$server $(date +%s) $1"
+	} > "$file.new"
+	mv "$file.new" "$file"
+}
+
 # Wait for WireGuard handshake, max $1 seconds
 # Sets HANDSHAKE_OK=1 and ACTIVE_KEY on success
 wait_handshake() {
@@ -219,6 +232,7 @@ case "$1" in
 					# The new peer works, save it
 					uci commit network
 					log "UCI commit done"
+					save_last_attempt ok
 
 					# Wait for routing to stabilize before IP lookup
 					sleep 2
@@ -263,6 +277,7 @@ case "$1" in
 					log "=== END apply FAILED, initiating rollback ==="
 					logger -t "wg-endpoints" \
 						"handshake with $PEER_DESC failed, switching back to $PREV_DESC"
+					save_last_attempt fail
 
 					printf '{ "result": "ok", "handshake": 0, "active_key": "", "pbr_was_active": %d, "rolling_back": 1, "prev_desc": "%s", "peer_desc": "%s" }' \
 						"$PBR_WAS_ACTIVE" "$PREV_DESC" "$PEER_DESC"

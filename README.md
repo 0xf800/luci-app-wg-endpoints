@@ -181,7 +181,7 @@ To enable persistent debug logs, copy them from `/tmp/` before the router reboot
 
 ## UCI Structure
 
-The app relies entirely on the standard OpenWrt WireGuard UCI schema. No extra config files are created. The only field it manages beyond standard peer configuration is:
+The app relies entirely on the standard OpenWrt WireGuard UCI schema. No extra config files are created; the result of the last switch to each server is kept in `/etc/wg-endpoints.last`. The only field it manages beyond standard peer configuration is:
 
 ```
 option disabled '1'    # peer is inactive (excluded from wg syncconf)

@@ -2,8 +2,12 @@
 	"luci-app-wg-endpoints": {
 		"description": "Grant access to WireGuard Endpoint management",
 		"read": {
+			"file": {
+				"/etc/wg-endpoints.last": [ "read" ]
+			},
 			"uci": [ "network" ],
 			"ubus": {
+				"file": [ "read" ],
 				"luci.wg-endpoints": [ "check_status", "apply", "get_active_peer", "add_peer", "remove_peer" ]
 			}
 		},
