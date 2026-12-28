@@ -16,7 +16,12 @@ Switch between WireGuard servers from the OpenWrt web interface. If there is no 
 
 ## Status
 
-Tested on OpenWrt 25.12 on x86/64 and on an EdgeRouter X SFP, there together with [PBR](https://github.com/mossdef-org/pbr) 1.2.2.
+Tested on OpenWrt 25.12:
+
+- x86/64, without PBR.
+- EdgeRouter X SFP, together with [PBR](https://github.com/mossdef-org/pbr) 1.2.2. A switch took 1 to 7 seconds and PBR was not restarted.
+
+Not tested yet: editing a server.
 
 ## Install
 
@@ -45,6 +50,8 @@ Nothing is written to `/etc/config/network` until the new server works. A power 
 - An interface with more than one active peer, like a server for your phones, is only mentioned on the page. A switch there is refused.
 - One server per interface is active, the others have `option disabled '1'`. The active one cannot be edited or deleted.
 - A switch is refused while there are unsaved network changes.
+- PBR ignores a switch only if both servers have the same `route_allowed_ips`. Servers added on this page have it set to `1`.
+- This is not a kill switch. It does not block traffic outside the tunnel.
 - Set `option tunlink 'wan'` on the interface if its name is before `wan` in the alphabet, like `proton`. Without it OpenWrt can route the new server through the tunnel itself, and the interface has to be restarted on a switch.
 - The last result for each server is kept in `/etc/wg-endpoints.last`, also after a firmware upgrade.
 - Every switch is in the system log: `logread -e wg-endpoints`
