@@ -2,21 +2,6 @@
 # WireGuard endpoint switcher backend for LuCI
 # Methods: apply, get_transfer, get_public_ip, save_peer, remove_peer
 
-pbr_installed() {
-	[ -x /etc/init.d/pbr ] && return 0
-	return 1
-}
-
-# PBR is installed and enabled in its own settings
-pbr_enabled() {
-	pbr_installed && [ "$(uci -q get pbr.config.enabled)" = "1" ]
-}
-
-pbr_running() {
-	/etc/init.d/pbr running >/dev/null 2>&1 && return 0
-	return 1
-}
-
 # Stop and show $1 on the page
 fail() {
 	printf '{ "error": "%s" }' "$1"
@@ -77,11 +62,20 @@ wait_handshake() {
 	return 1
 }
 
-# Restart WireGuard interface
-restart_iface() {
-	ifdown "$IFACE" >/dev/null 2>&1
-	sleep 2
-	ifup "$IFACE" >/dev/null 2>&1
+# Use the peer selected in uci. The interface stays up while the peer changes,
+# so services that watch it, like PBR, are not restarted
+apply_peer() {
+	local key
+	if [ "$(ifstatus "$IFACE" | jsonfilter -e '@.up')" = "true" ]; then
+		# Servers can share a public key. Without this the handshake of the
+		# old server counts for the new one
+		for key in $(wg show "$IFACE" peers); do
+			wg set "$IFACE" peer "$key" remove
+		done
+		ubus call "network.interface.$IFACE" renew
+	else
+		ifup "$IFACE"
+	fi >/dev/null 2>&1
 }
 
 # Get public IPv4 and country code through the tunnel
@@ -91,29 +85,12 @@ get_public_ip() {
 	local trace
 	# A fresh tunnel often drops the first connection, so try again
 	trace=$(curl -sS --max-time 3 \
-		--retry 3 --retry-delay 1 --retry-max-time 5 --retry-all-errors \
+		--retry 5 --retry-delay 1 --retry-max-time 10 --retry-all-errors \
 		--interface "$IFACE" https://1.1.1.1/cdn-cgi/trace 2>&1)
 	WAN_IP=$(echo "$trace" | sed -n 's/^ip=\([0-9.]*\)$/\1/p')
 	WAN_COUNTRY=$(echo "$trace" | sed -n 's/^loc=\([A-Z0-9]*\)$/\1/p')
 	[ -n "$WAN_IP" ] || logger -t "wg-endpoints" \
 		"public ip check failed: $(echo "$trace" | tail -n 1)"
-}
-
-# Start PBR in background
-# Waits for PBR to finish any running operations before starting
-start_pbr_background() {
-	(
-		# Use pbr_running for accurate functional check — pgrep misses the main PBR process
-		WAIT=0
-		while pbr_running && [ $WAIT -lt 30 ]; do
-			sleep 1
-			WAIT=$((WAIT+1))
-		done
-
-		if pbr_enabled; then
-			/etc/init.d/pbr start >/dev/null 2>&1
-		fi
-	) &
 }
 
 case "$1" in
@@ -175,91 +152,36 @@ case "$1" in
 				PEER_DESC=$(uci get "network.${PEER}.description" \
 					2>/dev/null || echo "$PEER")
 
-				# Step 3: stop PBR if active
-				if pbr_installed && pbr_running; then
-					logger -t "wg-endpoints" \
-						"switching endpoint initiated for $IFACE - PBR detected, stopping"
-					/etc/init.d/pbr stop >/dev/null 2>&1
-				else
-					logger -t "wg-endpoints" \
-						"switching endpoint initiated for $IFACE"
-				fi
+				# Step 3: use the new peer, it works if the internet is reachable through it
+				logger -t "wg-endpoints" "switching $IFACE to $PEER_DESC"
+				apply_peer
+				wait_handshake 10 && get_public_ip
 
-				# Step 4: restart interface and wait for handshake
-				restart_iface
-				wait_handshake 10
-
-				if [ "$HANDSHAKE_OK" -eq 1 ]; then
-					# The new peer works, save it
+				if [ -n "$WAN_IP" ]; then
 					uci commit network
 					save_last_attempt ok
+					logger -t "wg-endpoints" \
+						"$IFACE switched to $PEER_DESC, public ip: $WAN_IP, $WAN_COUNTRY; took $(( $(date +%s) - START_TIME ))s"
 
-					# Wait for routing to stabilize before IP lookup
-					sleep 2
-					# Get public IP synchronously — included in response to JS
-					get_public_ip
-					DURATION=$(( $(date +%s) - START_TIME ))
-
-					SYSLOG_MSG="endpoint changed to: $PEER_DESC"
-					if [ -n "$WAN_IP" ]; then
-						SYSLOG_MSG="${SYSLOG_MSG}; active public ip for $IFACE: $WAN_IP, $WAN_COUNTRY"
-					else
-						SYSLOG_MSG="${SYSLOG_MSG}; public ip not verified"
-					fi
-					logger -t "wg-endpoints" "$SYSLOG_MSG; took ${DURATION}s"
-
-					# Send response to JS with ip+country included
 					printf '{ "result": "ok", "handshake": 1, "wan_ip": "%s", "wan_country": "%s" }' \
 						"$WAN_IP" "$WAN_COUNTRY"
-
-					# PBR start in background — curl already done
-					if pbr_enabled; then
-						(
-							WAIT=0
-							while pgrep -x pbr >/dev/null 2>&1 && [ $WAIT -lt 30 ]; do
-								sleep 1; WAIT=$((WAIT+1))
-							done
-							/etc/init.d/pbr start >/dev/null 2>&1
-							logger -t "wg-endpoints" \
-								"PBR started - done, switch duration ${DURATION}s"
-						) &
-					fi
-
 				else
-					# Handshake failed — send response immediately, rollback in background
-					logger -t "wg-endpoints" \
-						"handshake with $PEER_DESC failed, switching back to $PREV_DESC"
+					[ "$HANDSHAKE_OK" -eq 1 ] && REASON="no internet" || REASON="no handshake"
+					logger -t "wg-endpoints" "$PEER_DESC failed, $REASON, switching back to $PREV_DESC"
 					save_last_attempt fail
 
-					printf '{ "result": "ok", "handshake": 0 }'
+					# Nothing was saved, so this brings back the last working settings
+					uci revert network
 
-					# Rollback entirely in background
+					printf '{ "result": "ok", "handshake": %s }' "$HANDSHAKE_OK"
+
+					# The page does not wait for the old server
 					(
-						# Nothing was saved, so this brings back the last working settings
-						uci revert network
-
-						restart_iface
-						wait_handshake 10
-
-						if [ "$HANDSHAKE_OK" -eq 1 ]; then
-							get_public_ip
-							DURATION=$(( $(date +%s) - START_TIME ))
-
-							SYSLOG_MSG="handshake failed, reverted to $PREV_DESC: OK"
-							[ -n "$WAN_IP" ] && \
-								SYSLOG_MSG="${SYSLOG_MSG}; active public ip for $IFACE: $WAN_IP, $WAN_COUNTRY"
-							logger -t "wg-endpoints" "$SYSLOG_MSG; took ${DURATION}s"
-
-							start_pbr_background
-
+						apply_peer
+						if wait_handshake 10 && get_public_ip && [ -n "$WAN_IP" ]; then
+							logger -t "wg-endpoints" "$IFACE is back on $PREV_DESC, public ip: $WAN_IP, $WAN_COUNTRY"
 						else
-							# Double fail
-							logger -t "wg-endpoints" \
-								"ERROR: switching failed, no active endpoint, check logs"
-
-							if pbr_enabled; then
-								/etc/init.d/pbr start >/dev/null 2>&1
-							fi
+							logger -t "wg-endpoints" "ERROR: $PREV_DESC does not work either, $IFACE has no internet"
 						fi
 					) &
 				fi

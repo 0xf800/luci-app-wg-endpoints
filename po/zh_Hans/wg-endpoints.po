@@ -9,8 +9,8 @@ msgstr "WireGuard 端点"
 msgid "No WireGuard interfaces found."
 msgstr "未找到 WireGuard 接口。"
 
-msgid "Select an endpoint and click Switch Endpoint. PBR will be stopped, interface restarted, then PBR restarted automatically."
-msgstr "选择一个端点并点击切换端点。PBR 将被停止，接口重启后 PBR 自动重启。"
+msgid "Select an endpoint and click Switch Endpoint."
+msgstr "选择一个端点并点击切换端点。"
 
 msgid "Description"
 msgstr "描述"
@@ -107,6 +107,9 @@ msgstr "当前 IP"
 
 msgid "no handshake"
 msgstr "握手失败"
+
+msgid "no internet"
+msgstr "无法访问互联网"
 
 msgid "going back"
 msgstr "正在恢复"

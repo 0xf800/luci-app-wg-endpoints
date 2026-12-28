@@ -204,13 +204,13 @@ return view.extend({
 				throw new Error(res.error || _('Switching failed'));
 
 			clearInterval(timer);
-			if (!res.handshake) {
+			if (!res.wan_ip) {
 				// The radio button that was checked when the page was opened
 				const prev = row.parentNode.querySelector('input[checked]');
-				show(last, _('no handshake'), RED);
+				show(last, res.handshake ? _('no internet') : _('no handshake'), RED);
 				if (prev) showBusy(prev.closest('tr').cells[2], _('going back'));
-				// The old server is restored in the background, this takes about 20 s
-				reloadAfter(22);
+				// The old server is restored in the background
+				reloadAfter(8);
 				return;
 			}
 
@@ -429,8 +429,7 @@ return view.extend({
 		return E('div', {}, [
 			E('h2', {}, _('WireGuard Endpoints')),
 			E('p', { 'class': 'cbi-section-descr' },
-				_('Select an endpoint and click Switch Endpoint. ' +
-				  'PBR will be stopped, interface restarted, then PBR restarted automatically.')),
+				_('Select an endpoint and click Switch Endpoint.')),
 			...ifaces.map(function(iface, i) { return self.renderIface(iface, transfers[i]); })
 		]);
 	},
