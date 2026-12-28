@@ -16,7 +16,7 @@ Switch between WireGuard servers from the OpenWrt web interface. If there is no 
 
 ## Status
 
-In development. Tested on OpenWrt 25.12.2 (x86/64). The use together with [PBR](https://github.com/mossdef-org/pbr) is being tested.
+Tested on OpenWrt 25.12 on x86/64 and on an EdgeRouter X SFP, there together with [PBR](https://github.com/mossdef-org/pbr) 1.2.2.
 
 ## Install
 
@@ -55,4 +55,4 @@ Pull requests are welcome, please open them against the `testing` branch. GitHub
 
 ## License
 
-[Apache-2.0](LICENSE)
+[GPL-3.0](LICENSE)
