@@ -45,6 +45,7 @@ Nothing is written to `/etc/config/network` until the new server works. A power 
 - An interface with more than one active peer, like a server for your phones, is only mentioned on the page. A switch there is refused.
 - One server per interface is active, the others have `option disabled '1'`. The active one cannot be edited or deleted.
 - A switch is refused while there are unsaved network changes.
+- Set `option tunlink 'wan'` on the interface if its name is before `wan` in the alphabet, like `proton`. Without it OpenWrt can route the new server through the tunnel itself, and the interface has to be restarted on a switch.
 - The last result for each server is kept in `/etc/wg-endpoints.last`, also after a firmware upgrade.
 - Every switch is in the system log: `logread -e wg-endpoints`
 

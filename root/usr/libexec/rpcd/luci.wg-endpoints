@@ -38,6 +38,14 @@ save_last_attempt() {
 	mv "$file.new" "$file"
 }
 
+# netifd can route a new server through the tunnel itself, if the interface has
+# no tunlink and its name is before the WAN in the alphabet
+server_inside_tunnel() {
+	local host
+	host=$(wg show "$IFACE" endpoints | sed -n 's/.*\t\[*\([^]]*\)]*:[0-9]*$/\1/p')
+	[ -n "$host" ] && { ip route; ip -6 route; } 2>/dev/null | grep -qF "$host dev $IFACE "
+}
+
 # Wait for WireGuard handshake, max $1 seconds
 # Sets HANDSHAKE_OK=1 on success
 wait_handshake() {
@@ -50,6 +58,8 @@ wait_handshake() {
 			HANDSHAKE_OK=1
 			return 0
 		fi
+		# A restart gives the right route
+		server_inside_tunnel && ifup "$IFACE" >/dev/null 2>&1
 		i=$((i+1))
 	done
 	return 1
