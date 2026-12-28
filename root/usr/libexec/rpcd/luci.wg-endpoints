@@ -8,13 +8,6 @@ fail() {
 	exit 1
 }
 
-save_network() {
-	uci commit network
-	ubus call service event \
-		'{"type":"config.change","data":{"package":"network"}}' \
-		>/dev/null 2>&1 || true
-}
-
 # A new endpoint stays unsaved until it works, see apply.
 # Stop if there are unsaved changes, so they are not saved or lost by mistake
 require_no_unsaved_changes() {
@@ -237,7 +230,7 @@ case "$1" in
 				uci set "network.${PEER}.endpoint_host=${HOST}"
 				uci set "network.${PEER}.public_key=${PUBKEY}"
 				uci set "network.${PEER}.endpoint_port=${PORT}"
-				save_network
+				uci commit network
 
 				printf '{ "result": "ok" }'
 			;;
@@ -250,7 +243,7 @@ case "$1" in
 				require_no_unsaved_changes
 
 				uci delete "network.${PEER}"
-				save_network
+				uci commit network
 
 				printf '{ "result": "ok" }'
 			;;
