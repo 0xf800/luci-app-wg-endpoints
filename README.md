@@ -1,6 +1,6 @@
 # WireGuard Endpoints for LuCI
 
-Switch between WireGuard servers from the OpenWrt web interface. If the new server does not answer, the last working one comes back by itself.
+Switch between WireGuard servers from the OpenWrt web interface. If there is no internet through the new server, the last working one comes back by itself.
 
 ![Screenshot](docs/screenshot.png)
 
@@ -9,14 +9,14 @@ Switch between WireGuard servers from the OpenWrt web interface. If the new serv
 - Lists all servers of every WireGuard interface, one table per interface.
 - Switches to another server with one click.
 - Shows the current public IP and country of the active server, checked through the tunnel at `1.1.1.1` each time the page is opened.
-- Goes back to the previous server if there is no handshake within 10 seconds.
+- Goes back to the previous server if the new one does not work.
 - Shows when each server was last tried: green if it worked, red if it failed.
 - Shows the data transferred since the tunnel was started.
 - Adds, edits and deletes servers.
 
 ## Status
 
-In development. Tested on OpenWrt 25.12.2 (x86/64). Support for [PBR](https://docs.openwrt.melmac.net/pbr/) is being reworked and not fully tested yet.
+In development. Tested on OpenWrt 25.12.2 (x86/64). The use together with [PBR](https://github.com/mossdef-org/pbr) is being tested.
 
 ## Install
 
@@ -34,9 +34,9 @@ The package is the same for all routers. It needs OpenWrt 25.12 or newer and a c
 ## How a switch works
 
 1. The new server is selected, but not saved yet.
-2. The interface is restarted.
-3. Handshake: the change is saved and the public IP is checked through the tunnel, at `1.1.1.1`.
-4. No handshake within 10 seconds: the change is dropped and the interface is restarted with the previous server.
+2. The interface changes to it without a restart, so other tunnels and services like PBR are not interrupted.
+3. The new server works if there is a handshake within 10 seconds and `1.1.1.1` can be reached through the tunnel. Only then the change is saved.
+4. If not, the change is dropped and the previous server is used again.
 
 Nothing is written to `/etc/config/network` until the new server works. A power loss during a switch leaves the last working settings in place.
 
@@ -45,6 +45,7 @@ Nothing is written to `/etc/config/network` until the new server works. A power 
 - An interface with more than one active peer, like a server for your phones, is only mentioned on the page. A switch there is refused.
 - One server per interface is active, the others have `option disabled '1'`. The active one cannot be edited or deleted.
 - A switch is refused while there are unsaved network changes.
+- Set `option tunlink 'wan'` on the interface if its name is before `wan` in the alphabet, like `proton`. Without it OpenWrt can route the new server through the tunnel itself, and the interface has to be restarted on a switch.
 - The last result for each server is kept in `/etc/wg-endpoints.last`, also after a firmware upgrade.
 - Every switch is in the system log: `logread -e wg-endpoints`
 
