@@ -23,6 +23,9 @@ Tested on OpenWrt 25.12:
 
 ## Install
 
+> [!NOTE]
+> This page describes the next release, `v1.0.0`. Only the older test version [`v1.0.0-r8`](https://github.com/0xf800/luci-app-wg-endpoints/releases/tag/v1.0.0-r8) can be downloaded for now. It stops PBR and restarts the interface on every switch, checks only the handshake, and cannot edit servers.
+
 Download the `.apk` from [Releases](https://github.com/0xf800/luci-app-wg-endpoints/releases) and copy it to the router:
 
 ```sh
