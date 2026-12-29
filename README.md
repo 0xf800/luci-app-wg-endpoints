@@ -21,8 +21,6 @@ Tested on OpenWrt 25.12:
 - x86/64, without PBR.
 - EdgeRouter X SFP, together with [PBR](https://github.com/mossdef-org/pbr) 1.2.2. A switch took 1 to 7 seconds and PBR was not restarted.
 
-Not tested yet: editing a server.
-
 ## Install
 
 Download the `.apk` from [Releases](https://github.com/0xf800/luci-app-wg-endpoints/releases) and copy it to the router:
