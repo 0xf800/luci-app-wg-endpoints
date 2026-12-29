@@ -441,7 +441,10 @@ return view.extend({
 		});
 		container.appendChild(E('summary', { 'style': 'cursor:pointer' }, [
 			E('div', { 'style': 'display:inline-flex; flex-wrap:wrap; align-items:baseline; gap:0 1.5em; width:calc(100% - 2em)' }, [
-				E('h3', { 'style': 'display:inline; margin:0' }, [ iface.name ]),
+				E('h3', { 'style': 'display:inline; margin:0' }, [
+					E('img', { 'src': L.resource('icons', 'wireguard.svg'), 'style': 'height:1.2em; vertical-align:text-bottom' }),
+					' ', iface.name
+				]),
 				// Since the interface was started, like in Network > Interfaces
 				E('span', {}, [
 					status.uptime > 0 ? _('Uptime') + ': ' + '%t'.format(status.uptime).replace(/ \d+s$/, '') : _('down')
