@@ -7,7 +7,7 @@ LUCI_MAINTAINER:=Vassil Pandev
 LUCI_URL:=https://github.com/0xf800/luci-app-wg-endpoints
 LUCI_DEPENDS:=+luci-base +wireguard-tools +curl +jsonfilter
 
-PKG_VERSION:=1.1.2
+PKG_VERSION:=1.1.3
 PKG_RELEASE:=1
 
 include $(TOPDIR)/feeds/luci/luci.mk
