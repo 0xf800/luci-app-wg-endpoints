@@ -5,9 +5,12 @@ Switch between WireGuard servers from the OpenWrt web interface. If there is no 
 ![Screenshot](docs/screenshot.png)
 
 - One table per WireGuard interface, one click to switch.
-- Shows the public IP and country of the active server, and when each server was last tried: green if it worked, red if it failed.
+- Shows the public IP and country of the active server in green, and the last known ones of the others in grey.
+- Shows when each server was last tried: green if it worked, red if it failed.
+- Shows the uptime and the traffic of the interface. A list can be folded to one line.
 - Adds, edits and deletes servers.
 - Private keys are never sent to the browser.
+- **Store less information** is for those who do not want the router to remember old public IPs and traffic.
 
 ## Install
 
@@ -38,7 +41,8 @@ Log out of LuCI, log in again and open **Network > WireGuard Endpoints**.
 - Set `option tunlink 'wan'` on the interface if its name is before `wan` in the alphabet, like `proton`. Without it OpenWrt can route the new server through the tunnel itself, and the interface has to be restarted on a switch.
 - PBR ignores a switch only if both servers have the same `route_allowed_ips`. Servers added on this page have it set to `1`.
 - The public IP is checked at `1.1.1.1` through the tunnel each time the page is opened.
-- The last result for each server is kept in `/etc/wg-endpoints.last`, every switch is in the system log: `logread -e wg-endpoints`
+- `/etc/wg-endpoints.last` keeps the time and result of the last switch to each server, its public IP and traffic. With **Store less information** only the time and result are kept.
+- Every switch is in the system log, with the names of the servers and without IP addresses: `logread -e wg-endpoints`
 
 ## Development
 
