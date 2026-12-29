@@ -14,13 +14,13 @@ Switch between WireGuard servers from the OpenWrt web interface. If there is no 
 
 ## Install
 
-Needs OpenWrt 25.12 or newer and a configured WireGuard interface. The package is the same for all routers.
+Needs OpenWrt 25.12 or newer and a WireGuard interface with at least one server (peer). The package is the same for all routers.
 
 Download the `.apk` from [Releases](https://github.com/0xf800/luci-app-wg-endpoints/releases) and copy it to the router:
 
 ```sh
 scp -O luci-app-wg-endpoints-*.apk root@192.168.1.1:/tmp/
-ssh root@192.168.1.1 "apk add --allow-untrusted /tmp/luci-app-wg-endpoints-*.apk"
+ssh root@192.168.1.1 "apk update; apk add --allow-untrusted /tmp/luci-app-wg-endpoints-*.apk"
 ```
 
 Log out of LuCI, log in again and open **Network > WireGuard Endpoints**.
@@ -34,9 +34,10 @@ Log out of LuCI, log in again and open **Network > WireGuard Endpoints**.
 ## Good to know
 
 - **This is not a kill switch.** It does not block traffic outside the tunnel.
-- Only one server per interface can be active. An interface with more active peers, like a server for your phones, cannot be switched here.
+- Only one server per interface can be active. An interface with more active peers, like a server for your phones and remote devices, cannot be switched here.
 - All servers of an interface use the private key of that interface. If your VPN provider gives you a separate key for each server, add one interface per key.
-- Several servers can have the same public key. Some VPN providers do this, and switching between them works.
+- Several peers can have the same public key. Some VPN providers do this, and switching between them works.
+- Servers added on this page carry only IPv4. IPv6 traffic does not go through them.
 - A switch is refused while there are unsaved network changes.
 - Set `option tunlink 'wan'` on the interface if its name is before `wan` in the alphabet, like `proton`. Without it OpenWrt can route the new server through the tunnel itself, and the interface has to be restarted on a switch.
 - PBR ignores a switch only if both servers have the same `route_allowed_ips`. Servers added on this page have it set to `1`.
