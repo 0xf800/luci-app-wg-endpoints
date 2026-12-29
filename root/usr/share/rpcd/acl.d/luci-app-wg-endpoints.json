@@ -7,12 +7,12 @@
 			},
 			"ubus": {
 				"file": [ "read" ],
-				"luci.wg-endpoints": [ "get_ifaces", "get_transfer", "get_public_ip" ]
+				"luci.wg-endpoints": [ "get_ifaces", "get_status", "get_public_ip" ]
 			}
 		},
 		"write": {
 			"ubus": {
-				"luci.wg-endpoints": [ "apply", "save_peer", "remove_peer" ]
+				"luci.wg-endpoints": [ "apply", "save_peer", "remove_peer", "set_private" ]
 			}
 		}
 	}
