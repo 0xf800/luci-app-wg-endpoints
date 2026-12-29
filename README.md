@@ -51,3 +51,5 @@ Pull requests are welcome, please open them against the `testing` branch. GitHub
 ## License
 
 [GPL-3.0](LICENSE)
+
+"WireGuard" is a registered trademark of Jason A. Donenfeld. This project is not affiliated with or endorsed by him or the WireGuard project.
