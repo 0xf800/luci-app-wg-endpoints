@@ -350,6 +350,12 @@ return view.extend({
 		if (iface.peers.filter(function(p) { return !p.disabled; }).length > 1)
 			return E('p', {}, [ iface.name + ': ' + _('more than one active peer, switching is off') ]);
 
+		// What is shown next to the name when the list is folded
+		const active    = iface.peers.find(function(p) { return !p.disabled; });
+		const since     = active ? self._getLast(active) : {};
+		const activeIp  = E('span', { 'style': 'color:' + GREEN });
+		const foldedKey = 'wg-endpoints-folded-' + iface.name;
+
 		const table = E('table', { 'class': 'table cbi-section-table' }, [
 			E('tr', { 'class': 'tr table-titles' }, [
 				E('th', { 'class': 'th', 'style': 'width:2em' }, ''),
@@ -371,6 +377,7 @@ return view.extend({
 			if (!p.disabled)
 				L.resolveDefault(callGetPublicIp(iface.name), {}).then(function(res) {
 					dom.content(publicIp, self._renderPublicIp(res.ip, res.country));
+					if (res.ip) dom.content(activeIp, [ res.ip + ', ' + res.country ]);
 				});
 
 			table.appendChild(E('tr', { 'class': 'tr' }, [
@@ -412,8 +419,32 @@ return view.extend({
 			]));
 		});
 
-		const container = E('div', { 'class': 'cbi-section', 'style': 'margin-bottom:2em' });
-		container.appendChild(E('h3', {}, iface.name));
+		const folded = E('span', { 'style': 'flex:1; display:flex; justify-content:space-between' }, [
+			E('span', {}, [
+				active ? active.desc : '-',
+				since.result === 'ok' ? ', ' + _('since') + ' ' + self._timeLabel(new Date(since.time * 1000)) : ''
+			]),
+			activeIp
+		]);
+
+		// The browser remembers which lists are folded
+		const container = E('details', {
+			'class':  'cbi-section',
+			'style':  'margin-bottom:2em',
+			'open':   localStorage.getItem(foldedKey) ? null : '',
+			'toggle': function(ev) {
+				if (ev.target !== container) return;
+				folded.style.display = container.open ? 'none' : 'flex';
+				if (container.open) localStorage.removeItem(foldedKey);
+				else localStorage.setItem(foldedKey, '1');
+			}
+		});
+		container.appendChild(E('summary', { 'style': 'cursor:pointer' }, [
+			E('div', { 'style': 'display:inline-flex; align-items:baseline; gap:1.5em; width:calc(100% - 2em)' }, [
+				E('h3', { 'style': 'display:inline; margin:0' }, [ iface.name ]),
+				folded
+			])
+		]));
 		container.appendChild(table);
 		container.appendChild(
 			E('div', { 'style': 'margin-top:0.8em' },

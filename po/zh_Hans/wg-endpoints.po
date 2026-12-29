@@ -125,3 +125,6 @@ msgstr "存储更少信息"
 
 msgid "Do not keep the last public IP and the transferred data of inactive servers. Turning this on deletes the stored ones."
 msgstr "不保留非活动服务器的上次公网 IP 和传输数据。启用后将删除已存储的数据。"
+
+msgid "since"
+msgstr "自"
