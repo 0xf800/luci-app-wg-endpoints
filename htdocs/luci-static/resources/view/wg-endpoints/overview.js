@@ -159,6 +159,14 @@ return view.extend({
 		]);
 	},
 
+	// The full key is shown on mouse over, like in Status > WireGuard. It is on
+	// its own line, so that three clicks select only the key
+	_renderKey: function(key) {
+		return E('span', { 'class': 'ifacebadge', 'style': 'white-space:nowrap', 'data-tooltip': _('Public Key') + ':\n' + key }, [
+			E('code', {}, [ key.replace(/^(.{5}).+(.{6})$/, '$1…$2') ])
+		]);
+	},
+
 	// How the world sees the tunnel, only for the active server
 	_renderPublicIp: function(ip, country) {
 		if (!ip) return '-';
@@ -350,7 +358,7 @@ return view.extend({
 				E('th', { 'class': 'th', 'style': 'width:11em; min-width:11em' }, _('Last')),
 				E('th', { 'class': 'th', 'style': 'width:12em; min-width:12em' }, _('Host')),
 				E('th', { 'class': 'th', 'style': 'width:4em' }, _('Port')),
-				E('th', { 'class': 'th', 'style': 'width:13em' }, _('Public Key')),
+				E('th', { 'class': 'th', 'style': 'width:10em' }, _('Public Key')),
 				E('th', { 'class': 'th', 'style': 'width:15em' }, _('Public IP')),
 				E('th', { 'class': 'th', 'style': 'width:7em' }, _('Transferred')),
 				E('th', { 'class': 'th', 'style': 'width:1%' }, _('Actions'))
@@ -379,9 +387,7 @@ return view.extend({
 				E('td', { 'class': 'td' }, self._renderLastAttempt(last)),
 				E('td', { 'class': 'td', 'style': 'overflow-wrap:anywhere' }, [ p.host ]),
 				E('td', { 'class': 'td' }, [ p.port ]),
-				E('td', { 'class': 'td' },
-					self._renderCopy(E('small', { 'title': p.pubkey }, [ p.pubkey.substring(0, 15) + '...' ]), p.pubkey)
-				),
+				E('td', { 'class': 'td' }, self._renderKey(p.pubkey)),
 				E('td', { 'class': 'td public-ip' }, publicIp),
 				E('td', { 'class': 'td' }, !p.disabled ? self._renderTransfer(transfer) :
 					last.bytes > 0 ? self._renderOld('%1024.2mB'.format(last.bytes)) : '-'),
