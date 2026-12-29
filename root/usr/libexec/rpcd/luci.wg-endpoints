@@ -1,6 +1,6 @@
 #!/bin/sh
 # WireGuard endpoint switcher backend for LuCI
-# Methods: apply, get_transfer, get_public_ip, save_peer, remove_peer
+# Methods: apply, get_ifaces, get_transfer, get_public_ip, save_peer, remove_peer
 
 # Stop and show $1 on the page
 fail() {
@@ -96,10 +96,41 @@ get_public_ip() {
 		"public ip check failed: $(echo "$trace" | tail -n 1)"
 }
 
+# Add a WireGuard interface with its peers to the JSON output
+add_iface() {
+	local proto
+	config_get proto "$1" proto
+	[ "$proto" = "wireguard" ] || return
+	json_add_object
+	json_add_string name "$1"
+	json_add_array peers
+	config_foreach add_peer "wireguard_$1"
+	json_close_array
+	json_close_object
+}
+
+add_peer() {
+	local desc host port pubkey disabled
+	config_get desc     "$1" description "$1"
+	config_get host     "$1" endpoint_host
+	config_get port     "$1" endpoint_port 51820
+	config_get pubkey   "$1" public_key
+	config_get disabled "$1" disabled 0
+	json_add_object
+	json_add_string  name     "$1"
+	json_add_string  desc     "$desc"
+	json_add_string  host     "$host"
+	json_add_string  port     "$port"
+	json_add_string  pubkey   "$pubkey"
+	json_add_boolean disabled "$disabled"
+	json_close_object
+}
+
 case "$1" in
 	list)
 		echo '{
 			"apply":           { "iface": "string", "peer": "string" },
+			"get_ifaces":      {},
 			"get_transfer":    { "iface": "string" },
 			"get_public_ip":   { "iface": "string" },
 			"save_peer":       { "iface": "string", "peer": "string", "desc": "string", "host": "string", "pubkey": "string", "port": "string" },
@@ -188,6 +219,18 @@ case "$1" in
 						fi
 					) &
 				fi
+			;;
+
+			# Only what the page shows. The private keys stay on the router
+			get_ifaces)
+				. /lib/functions.sh
+				. /usr/share/libubox/jshn.sh
+				config_load network
+				json_init
+				json_add_array ifaces
+				config_foreach add_iface interface
+				json_close_array
+				json_dump
 			;;
 
 			get_transfer)

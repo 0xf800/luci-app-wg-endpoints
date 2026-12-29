@@ -19,7 +19,7 @@ jobs:
       - name: Build with the OpenWrt SDK
         uses: openwrt/gh-action-sdk@v11
         env:
-          ARCH: x86_64-25.12.2
+          ARCH: x86_64-25.12.7
           PACKAGES: luci-app-wg-endpoints
 
       - name: Save the package

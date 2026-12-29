@@ -1,6 +1,5 @@
 'use strict';
 'require view';
-'require uci';
 'require rpc';
 'require ui';
 'require dom';
@@ -14,6 +13,12 @@ const callApply = rpc.declare({
 	method: 'apply',
 	params: [ 'iface', 'peer' ],
 	expect: {}
+});
+
+const callGetIfaces = rpc.declare({
+	object: 'luci.wg-endpoints',
+	method: 'get_ifaces',
+	expect: { ifaces: [] }
 });
 
 const callGetTransfer = rpc.declare({
@@ -62,35 +67,16 @@ const HANDSHAKE = icon('M1 6.2L5 1.7l2.6 2.3-4 4.5zM23 6.2l-4-4.5L16.4 4l4 4.5zM
 return view.extend({
 
 	load: function() {
-		return Promise.all([
-			fs.lines('/etc/wg-endpoints.last'),
-			uci.load('network').then(L.bind(function() {
-				return Promise.all(this.getWgInterfaces().map(function(iface) {
+		return callGetIfaces().then(function(ifaces) {
+			ifaces = ifaces.filter(function(iface) { return iface.peers.length; });
+			return Promise.all([
+				ifaces,
+				fs.lines('/etc/wg-endpoints.last'),
+				Promise.all(ifaces.map(function(iface) {
 					return L.resolveDefault(callGetTransfer(iface.name), {});
-				}));
-			}, this))
-		]);
-	},
-
-	getWgInterfaces: function() {
-		const ifaces = [];
-		uci.sections('network', 'interface', function(s) {
-			if (s.proto !== 'wireguard') return;
-			const peers = [];
-			uci.sections('network', 'wireguard_' + s['.name'], function(p) {
-				peers.push({
-					name:     p['.name'],
-					desc:     p.description   || p['.name'],
-					host:     p.endpoint_host || '',
-					port:     p.endpoint_port || '51820',
-					pubkey:   p.public_key    || '',
-					disabled: p.disabled === '1'
-				});
-			});
-			if (peers.length > 0)
-				ifaces.push({ name: s['.name'], peers: peers });
+				}))
+			]);
 		});
-		return ifaces;
 	},
 
 	// '17:11' today, 'sat26' in the last 7 days, then '12dec'
@@ -301,7 +287,7 @@ return view.extend({
 
 		const { desc, host, pubkey, port } = peer || {};
 		return E('div', { 'class': 'cbi-section-node', 'style': 'margin-top:0.5em' }, [
-			field(_('Description'), desc, 'Romania Bucharest',
+			field(_('Description'), desc, 'London UK',
 				_('Display name for this endpoint'), 'string'),
 			field(_('Host'), host, '1.2.3.4',
 				_('IP address or hostname of the VPN server'), 'host'),
@@ -413,10 +399,9 @@ return view.extend({
 		return container;
 	},
 
-	render: function([ lastAttempts, transfers ]) {
+	render: function([ ifaces, lastAttempts, transfers ]) {
 		this._lastAttempts = lastAttempts;
-		const self   = this;
-		const ifaces = this.getWgInterfaces();
+		const self = this;
 
 		if (ifaces.length === 0) {
 			return E('div', {}, [
