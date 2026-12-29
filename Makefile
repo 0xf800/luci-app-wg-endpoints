@@ -1,6 +1,6 @@
 include $(TOPDIR)/rules.mk
 
-PKG_LICENSE:=Apache-2.0
+PKG_LICENSE:=GPL-3.0-only
 
 LUCI_TITLE:=WireGuard Endpoint Switcher
 LUCI_MAINTAINER:=Vassil Pandev
