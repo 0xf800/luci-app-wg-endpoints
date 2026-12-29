@@ -13,8 +13,16 @@ fail() {
 # A new endpoint stays unsaved until it works, see apply.
 # Stop if there are unsaved changes, so they are not saved or lost by mistake
 require_no_unsaved_changes() {
-	[ -z "$(uci changes network)" ] && return 0
-	fail "Another switch is running or there are unsaved network changes. Try again in a minute."
+	# LuCI keeps the changes of each login in its own directory
+	[ -z "$(uci changes network; cat /var/run/rpcd/uci-*/network 2>/dev/null)" ] && return 0
+	fail "Another switch is running or there are unsaved network changes. Apply or revert them, or try again in a minute."
+}
+
+# Names like cfg049744 move to the next peer when one is deleted, so on an old
+# page they can mean another server
+require_same_server() {
+	[ "$(server_of "$PEER")" = "$(echo "$ARGS" | jsonfilter -e "@.server")" ] \
+		|| fail "The list has changed. Reload the page."
 }
 
 # The active endpoint must stay as it is, a failed switch goes back to it
@@ -23,6 +31,7 @@ require_inactive_peer() {
 		wireguard_*) ;;
 		*) fail "No such endpoint. Reload the page." ;;
 	esac
+	require_same_server
 	[ "$(uci -q get "network.${PEER}.disabled")" = "1" ] \
 		|| fail "The active endpoint cannot be changed or deleted"
 }
@@ -34,7 +43,7 @@ is_private() {
 	grep -sqx private "$LAST_FILE"
 }
 
-# How the server of peer $1 is found in LAST_FILE
+# Public key and host of peer $1, this is how a server is found in LAST_FILE
 server_of() {
 	echo "$(uci -q get "network.$1.public_key") $(uci -q get "network.$1.endpoint_host")"
 }
@@ -157,12 +166,12 @@ add_peer() {
 case "$1" in
 	list)
 		echo '{
-			"apply":           { "iface": "string", "peer": "string" },
+			"apply":           { "iface": "string", "peer": "string", "server": "string" },
 			"get_ifaces":      {},
 			"get_status":      { "iface": "string" },
 			"get_public_ip":   { "iface": "string" },
-			"save_peer":       { "iface": "string", "peer": "string", "desc": "string", "host": "string", "pubkey": "string", "port": "string" },
-			"remove_peer":     { "peer": "string" },
+			"save_peer":       { "iface": "string", "peer": "string", "server": "string", "desc": "string", "host": "string", "pubkey": "string", "port": "string" },
+			"remove_peer":     { "peer": "string", "server": "string" },
 			"set_private":     { "private": true }
 		}'
 	;;
@@ -177,6 +186,7 @@ case "$1" in
 
 				[ "$(uci -q get "network.${PEER}")" = "wireguard_${IFACE}" ] \
 					|| fail "No such endpoint. Reload the page."
+				require_same_server
 
 				require_no_unsaved_changes
 

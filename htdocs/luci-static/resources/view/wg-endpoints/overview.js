@@ -11,7 +11,7 @@ L.env.rpctimeout = 60;
 const callApply = rpc.declare({
 	object: 'luci.wg-endpoints',
 	method: 'apply',
-	params: [ 'iface', 'peer' ],
+	params: [ 'iface', 'peer', 'server' ],
 	expect: {}
 });
 
@@ -38,14 +38,14 @@ const callGetPublicIp = rpc.declare({
 const callSavePeer = rpc.declare({
 	object: 'luci.wg-endpoints',
 	method: 'save_peer',
-	params: [ 'iface', 'peer', 'desc', 'host', 'pubkey', 'port' ],
+	params: [ 'iface', 'peer', 'server', 'desc', 'host', 'pubkey', 'port' ],
 	expect: {}
 });
 
 const callRemovePeer = rpc.declare({
 	object: 'luci.wg-endpoints',
 	method: 'remove_peer',
-	params: [ 'peer' ],
+	params: [ 'peer', 'server' ],
 	expect: {}
 });
 
@@ -71,6 +71,11 @@ const PENCIL = icon('M2 14l1-4 8-8 3 3-8 8z', 16, 14);
 const TRASH  = icon('M2 4h12M6 4V2h4v2M3.5 4l.8 10h7.4l.8-10M6.5 7v4.5M9.5 7v4.5', 16, 14);
 const HANDSHAKE = icon('M1 6.2L5 1.7l2.6 2.3-4 4.5zM23 6.2l-4-4.5L16.4 4l4 4.5zM7.4 4.4h3M16.6 4.4l-3.2-.9h-2L8.3 6.4c.6 1.3 2.2 1.4 3.2.5l1-.8 6 5.1' +
 	'M4 8l6.7 6c.9.8 1.9.6 2.5-.3 1 .5 2 .1 2.4-.9 1 .3 1.8-.3 2-1.2.9 0 1.4-.8 1-1.7L20 8', 24, 28);
+
+// The router checks it, so that an old page cannot change another server
+const serverOf = function(peer) {
+	return peer.pubkey + ' ' + peer.host;
+};
 
 return view.extend({
 
@@ -102,7 +107,7 @@ return view.extend({
 
 	// What the router remembers about a server, '-' for unknown
 	_getLast: function(peer) {
-		const server = peer.pubkey + ' ' + peer.host + ' ';
+		const server = serverOf(peer) + ' ';
 		const line = this._lastLines.find(function(l) { return l.startsWith(server); }) || server;
 		const [ time, result, ip, country, bytes ] = line.substring(server.length).split(' ');
 		return { time, result, ip, country, bytes };
@@ -175,12 +180,13 @@ return view.extend({
 	// ── Apply endpoint ────────────────────────────────────────────────────────
 
 	// The progress is shown in the column Last of the selected server
-	_applyEndpoint: function(ifname, btn) {
+	_applyEndpoint: function(iface, btn) {
 		const self = this;
 		const selected = document.querySelector(
-			'input[name="active_peer_' + ifname + '"]:checked'
+			'input[name="active_peer_' + iface.name + '"]:checked'
 		);
 		if (!selected) return;
+		const peer = iface.peers.find(function(p) { return p.name === selected.value; });
 
 		const row    = selected.closest('tr');
 		const name   = row.cells[1];
@@ -208,7 +214,7 @@ return view.extend({
 		name.style.color = BLUE;
 		showBusy(last, _('trying'));
 
-		callApply(ifname, selected.value)
+		callApply(iface.name, peer.name, serverOf(peer))
 		.then(function(res) {
 			if (!res.result)
 				throw new Error(res.error || _('Switching failed'));
@@ -242,10 +248,10 @@ return view.extend({
 
 	// ── Delete peer ───────────────────────────────────────────────────────────
 
-	_deletePeer: function(peerName) {
+	_deletePeer: function(peer) {
 		if (!confirm(_('Delete this endpoint?'))) return;
 
-		callRemovePeer(peerName)
+		callRemovePeer(peer.name, serverOf(peer))
 		.then(function(res) {
 			if (res && res.error) {
 				alert(res.error);
@@ -269,7 +275,7 @@ return view.extend({
 
 		const [ desc, host, pubkey, port ] = inputs.map(function(input) { return input.value; });
 
-		callSavePeer(ifname, peer ? peer.name : '', desc, host, pubkey, port)
+		callSavePeer(ifname, peer ? peer.name : '', peer ? serverOf(peer) : '', desc, host, pubkey, port)
 		.then(function(res) {
 			if (res && res.error) {
 				alert(res.error);
@@ -413,7 +419,7 @@ return view.extend({
 						'class': 'btn cbi-button cbi-button-remove',
 						'title': _('Delete'),
 						'disabled': p.disabled ? null : '',
-						'click': function() { self._deletePeer(p.name); }
+						'click': function() { self._deletePeer(p); }
 					}, TRASH)
 				])
 			]));
@@ -458,7 +464,7 @@ return view.extend({
 			E('div', { 'style': 'margin-top:0.8em' },
 				E('button', {
 					'class': 'btn cbi-button-apply',
-					'click': function(ev) { self._applyEndpoint(iface.name, ev.currentTarget); }
+					'click': function(ev) { self._applyEndpoint(iface, ev.currentTarget); }
 				}, _('Switch Endpoint'))
 			)
 		);
@@ -497,7 +503,10 @@ return view.extend({
 				' ', _('Store less information')
 			]),
 			E('div', { 'class': 'cbi-value-description' },
-				_('Do not keep the last public IP and the transferred data of inactive servers. Turning this on deletes the stored ones.'))
+				_('Do not keep the last public IP and the transferred data of inactive servers. Turning this on deletes the stored ones.')),
+			E('p', { 'style': 'margin-top:2em; font-size:85%; color:' + GREY },
+				'"WireGuard" is a registered trademark of Jason A. Donenfeld. ' +
+				'This project is not affiliated with or endorsed by him or the WireGuard project.')
 		]);
 	},
 
