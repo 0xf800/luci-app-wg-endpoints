@@ -1,0 +1,373 @@
+#!/bin/sh
+# WireGuard endpoint switcher backend for LuCI
+# Methods: apply, get_ifaces, get_status, get_public_ip, save_peer, remove_peer, set_private
+
+LAST_FILE=/etc/wg-endpoints.last
+
+# Stop and show $1 on the page
+fail() {
+	printf '{ "error": "%s" }' "$1"
+	exit 1
+}
+
+# A new endpoint stays unsaved until it works, see apply.
+# Stop if there are unsaved changes, so they are not saved or lost by mistake
+require_no_unsaved_changes() {
+	# LuCI keeps the changes of each login in its own directory
+	[ -z "$(uci changes network; cat /var/run/rpcd/uci-*/network 2>/dev/null)" ] && return 0
+	fail "Another switch is running or there are unsaved network changes. Apply or revert them, or try again in a minute."
+}
+
+# Names like cfg049744 move to the next peer when one is deleted, so on an old
+# page they can mean another server
+require_same_server() {
+	[ "$(server_of "$PEER")" = "$(echo "$ARGS" | jsonfilter -e "@.server")" ] \
+		|| fail "The list has changed. Reload the page."
+}
+
+# The active endpoint must stay as it is, a failed switch goes back to it
+require_inactive_peer() {
+	case "$(uci -q get "network.${PEER}")" in
+		wireguard_*) ;;
+		*) fail "No such endpoint. Reload the page." ;;
+	esac
+	require_same_server
+	[ "$(uci -q get "network.${PEER}.disabled")" = "1" ] \
+		|| fail "The active endpoint cannot be changed or deleted"
+}
+
+# LAST_FILE has one line per server:
+# public key, host, time and result of the last switch, public IP, country, bytes
+# With the line "private" the last three are not stored
+is_private() {
+	grep -sqx private "$LAST_FILE"
+}
+
+# Public key and host of peer $1, this is how a server is found in LAST_FILE
+server_of() {
+	echo "$(uci -q get "network.$1.public_key") $(uci -q get "network.$1.endpoint_host")"
+}
+
+# Update the line of server $1. The other arguments are the fields after the
+# host, "-" keeps the old value
+save_last() {
+	local server="$1"
+	local fields=5
+	shift
+	is_private && fields=2
+	touch "$LAST_FILE"
+	awk -v server="$server" -v new="$*" -v fields="$fields" '
+		index($0, server " ") == 1 { split(substr($0, length(server) + 2), value); next }
+		{ print }
+		END {
+			split(new, update)
+			for (i = 1; i <= fields; i++) {
+				if (update[i] != "-") value[i] = update[i]
+				server = server " " (value[i] == "" ? "-" : value[i])
+			}
+			print server
+		}' "$LAST_FILE" > "$LAST_FILE.new"
+	mv "$LAST_FILE.new" "$LAST_FILE"
+}
+
+forget_server() {
+	grep -svF "$1 " "$LAST_FILE" > "$LAST_FILE.new"
+	mv "$LAST_FILE.new" "$LAST_FILE"
+}
+
+# netifd can route a new server through the tunnel itself, if the interface has
+# no tunlink and its name is before the WAN in the alphabet
+server_inside_tunnel() {
+	local host
+	host=$(wg show "$IFACE" endpoints | sed -n 's/.*\t\[*\([^]]*\)]*:[0-9]*$/\1/p')
+	[ -n "$host" ] && { ip route; ip -6 route; } 2>/dev/null | grep -qF "$host dev $IFACE "
+}
+
+# Wait for WireGuard handshake, max $1 seconds
+# Sets HANDSHAKE_OK=1 on success
+wait_handshake() {
+	local max_wait="$1"
+	local i=0
+	HANDSHAKE_OK=0
+	while [ $i -lt "$max_wait" ]; do
+		sleep 1
+		if wg show "$IFACE" latest-handshakes 2>/dev/null | grep -q '[1-9][0-9]*$'; then
+			HANDSHAKE_OK=1
+			return 0
+		fi
+		# A restart gives the right route
+		server_inside_tunnel && ifup "$IFACE" >/dev/null 2>&1
+		i=$((i+1))
+	done
+	return 1
+}
+
+# Use the peer selected in uci. The interface stays up while the peer changes,
+# so services that watch it, like PBR, are not restarted
+apply_peer() {
+	local key
+	if [ "$(ifstatus "$IFACE" | jsonfilter -e '@.up')" = "true" ]; then
+		# Servers can share a public key. Without this the handshake of the
+		# old server counts for the new one
+		for key in $(wg show "$IFACE" peers); do
+			wg set "$IFACE" peer "$key" remove
+		done
+		ubus call "network.interface.$IFACE" renew
+	else
+		ifup "$IFACE"
+	fi >/dev/null 2>&1
+}
+
+# Get public IPv4 and country code through the tunnel
+# Uses the address 1.1.1.1 directly, so DNS filters cannot break the check
+# Sets WAN_IP and WAN_COUNTRY, both empty if the check fails
+get_public_ip() {
+	local trace
+	# A fresh tunnel often drops the first connection, so try again
+	trace=$(curl -sS --max-time 3 \
+		--retry 5 --retry-delay 1 --retry-max-time 10 --retry-all-errors \
+		--interface "$IFACE" https://1.1.1.1/cdn-cgi/trace 2>&1)
+	WAN_IP=$(echo "$trace" | sed -n 's/^ip=\([0-9.]*\)$/\1/p')
+	WAN_COUNTRY=$(echo "$trace" | sed -n 's/^loc=\([A-Z0-9]*\)$/\1/p')
+	[ -n "$WAN_IP" ] || logger -t "wg-endpoints" \
+		"public ip check failed: $(echo "$trace" | tail -n 1)"
+}
+
+# Add a WireGuard interface with its peers to the JSON output
+add_iface() {
+	local proto
+	config_get proto "$1" proto
+	[ "$proto" = "wireguard" ] || return
+	json_add_object
+	json_add_string name "$1"
+	json_add_array peers
+	config_foreach add_peer "wireguard_$1"
+	json_close_array
+	json_close_object
+}
+
+add_peer() {
+	local desc host port pubkey disabled
+	config_get desc     "$1" description "$1"
+	config_get host     "$1" endpoint_host
+	config_get port     "$1" endpoint_port 51820
+	config_get pubkey   "$1" public_key
+	config_get disabled "$1" disabled 0
+	json_add_object
+	json_add_string  name     "$1"
+	json_add_string  desc     "$desc"
+	json_add_string  host     "$host"
+	json_add_string  port     "$port"
+	json_add_string  pubkey   "$pubkey"
+	json_add_boolean disabled "$disabled"
+	json_close_object
+}
+
+case "$1" in
+	list)
+		echo '{
+			"apply":           { "iface": "string", "peer": "string", "server": "string" },
+			"get_ifaces":      {},
+			"get_status":      { "iface": "string" },
+			"get_public_ip":   { "iface": "string" },
+			"save_peer":       { "iface": "string", "peer": "string", "server": "string", "desc": "string", "host": "string", "pubkey": "string", "port": "string" },
+			"remove_peer":     { "peer": "string", "server": "string" },
+			"set_private":     { "private": true }
+		}'
+	;;
+	call)
+		ARGS=$(cat)
+
+		case "$2" in
+
+			apply)
+				IFACE=$(echo "$ARGS" | jsonfilter -e "@.iface")
+				PEER=$(echo  "$ARGS" | jsonfilter -e "@.peer")
+
+				[ "$(uci -q get "network.${PEER}")" = "wireguard_${IFACE}" ] \
+					|| fail "No such endpoint. Reload the page."
+				require_same_server
+
+				require_no_unsaved_changes
+
+				START_TIME=$(date +%s)
+
+				# Step 1: load config, find previous active peer
+				. /lib/functions.sh
+				config_load network
+
+				PREV_PEER=""
+				ACTIVE=0
+				find_active_peer() {
+					local section="$1"
+					local disabled
+					config_get disabled "$section" "disabled" "0"
+					[ "$disabled" = "1" ] && return
+					PREV_PEER="$section"
+					ACTIVE=$((ACTIVE+1))
+				}
+				config_foreach find_active_peer "wireguard_${IFACE}"
+				# A switch would turn off all the other peers
+				[ "$ACTIVE" -le 1 ] || fail "More than one active peer, switching is off"
+				PREV_DESC=$(uci get "network.${PREV_PEER}.description" \
+					2>/dev/null || echo "$PREV_PEER")
+
+				# Step 2: select the new peer, but do not save it yet
+				set_peer_state() {
+					local section="$1"
+					if [ "$section" = "$PEER" ]; then
+						uci set "network.${section}.disabled=0"
+					else
+						uci set "network.${section}.disabled=1"
+					fi
+				}
+				config_foreach set_peer_state "wireguard_${IFACE}"
+				PEER_DESC=$(uci get "network.${PEER}.description" \
+					2>/dev/null || echo "$PEER")
+
+				# Step 3: use the new peer, it works if the internet is reachable through it
+				logger -t "wg-endpoints" "switching $IFACE to $PEER_DESC"
+				# The counter starts from 0 with the new peer
+				USED=$(wg show "$IFACE" transfer 2>/dev/null \
+					| awk '{ sum += $2 + $3 } END { if (sum) printf "%.0f", sum }')
+				apply_peer
+				wait_handshake 10 && get_public_ip
+
+				if [ -n "$WAN_IP" ]; then
+					uci commit network
+					[ -z "$PREV_PEER" ] || save_last "$(server_of "$PREV_PEER")" - - - - "${USED:--}"
+					save_last "$(server_of "$PEER")" "$(date +%s)" ok "$WAN_IP" "$WAN_COUNTRY" -
+					logger -t "wg-endpoints" \
+						"$IFACE switched to $PEER_DESC, took $(( $(date +%s) - START_TIME ))s"
+
+					printf '{ "result": "ok", "handshake": 1, "wan_ip": "%s", "wan_country": "%s" }' \
+						"$WAN_IP" "$WAN_COUNTRY"
+				else
+					[ "$HANDSHAKE_OK" -eq 1 ] && REASON="no internet" || REASON="no handshake"
+					logger -t "wg-endpoints" "$PEER_DESC failed, $REASON, switching back to $PREV_DESC"
+					save_last "$(server_of "$PEER")" "$(date +%s)" fail - - -
+
+					# Nothing was saved, so this brings back the last working settings
+					uci revert network
+
+					printf '{ "result": "ok", "handshake": %s }' "$HANDSHAKE_OK"
+
+					# The page does not wait for the old server
+					(
+						apply_peer
+						if wait_handshake 10 && get_public_ip && [ -n "$WAN_IP" ]; then
+							logger -t "wg-endpoints" "$IFACE is back on $PREV_DESC"
+						else
+							logger -t "wg-endpoints" "ERROR: $PREV_DESC does not work either, $IFACE has no internet"
+						fi
+					) &
+				fi
+			;;
+
+			# Only what the page shows. The private keys stay on the router
+			get_ifaces)
+				. /lib/functions.sh
+				. /usr/share/libubox/jshn.sh
+				config_load network
+				json_init
+				json_add_array ifaces
+				config_foreach add_iface interface
+				json_close_array
+				json_dump
+			;;
+
+			get_status)
+				# uptime and total: since the interface was started, like in Network > Interfaces
+				# rx and tx: since the last switch, counted by WireGuard
+				IFACE=$(echo "$ARGS" | jsonfilter -e "@.iface")
+				UPTIME=$(ifstatus "$IFACE" | jsonfilter -e "@.uptime")
+				TOTAL=$(cat "/sys/class/net/$IFACE/statistics/rx_bytes" \
+					"/sys/class/net/$IFACE/statistics/tx_bytes" 2>/dev/null \
+					| awk '{ sum += $1 } END { printf "%.0f", sum }')
+				wg show "$IFACE" transfer 2>/dev/null | awk -v uptime="${UPTIME:-0}" -v total="$TOTAL" \
+					'{ rx += $2; tx += $3 } END { printf "{ \"uptime\": %d, \"total\": %.0f, \"rx\": %.0f, \"tx\": %.0f }", uptime, total, rx, tx }'
+			;;
+
+			get_public_ip)
+				IFACE=$(echo "$ARGS" | jsonfilter -e "@.iface")
+				get_public_ip
+				printf '{ "ip": "%s", "country": "%s" }' "$WAN_IP" "$WAN_COUNTRY"
+			;;
+
+			# Without a peer this adds a new one
+			save_peer)
+				IFACE=$(echo  "$ARGS" | jsonfilter -e "@.iface")
+				PEER=$(echo   "$ARGS" | jsonfilter -e "@.peer")
+				DESC=$(echo   "$ARGS" | jsonfilter -e "@.desc")
+				HOST=$(echo   "$ARGS" | jsonfilter -e "@.host")
+				PUBKEY=$(echo "$ARGS" | jsonfilter -e "@.pubkey")
+				PORT=$(echo   "$ARGS" | jsonfilter -e "@.port")
+				PORT=${PORT:-51820}
+
+				# "host" also accepts incomplete addresses like 1.2.3
+				case "$HOST" in
+					*[!0-9.]*) HOST_TYPE=host ;;
+					*)         HOST_TYPE=ip4addr ;;
+				esac
+
+				[ "$(uci -q get "network.${IFACE}.proto")" = "wireguard" ] || fail "Not a WireGuard interface"
+				[ -z "$PEER" ] || require_inactive_peer
+				[ -n "$DESC" ] || fail "Missing description"
+				validate_data "$HOST_TYPE" "$HOST" 2>/dev/null || fail "Invalid host"
+				validate_data 'and(port,min(1))' "$PORT" 2>/dev/null || fail "Invalid port"
+				[ ${#PUBKEY} -eq 44 ] && echo "$PUBKEY" | grep -qE '^[A-Za-z0-9+/]{43}=$' \
+					|| fail "Invalid public key"
+
+				require_no_unsaved_changes
+
+				OLD_SERVER=""
+				if [ -n "$PEER" ]; then
+					OLD_SERVER=$(server_of "$PEER")
+				else
+					PEER=$(uci add network "wireguard_${IFACE}")
+					uci set "network.${PEER}.persistent_keepalive=25"
+					uci set "network.${PEER}.allowed_ips=0.0.0.0/0"
+					uci set "network.${PEER}.route_allowed_ips=1"
+					uci set "network.${PEER}.disabled=1"
+				fi
+				uci set "network.${PEER}.description=${DESC}"
+				uci set "network.${PEER}.endpoint_host=${HOST}"
+				uci set "network.${PEER}.public_key=${PUBKEY}"
+				uci set "network.${PEER}.endpoint_port=${PORT}"
+				uci commit network
+				[ -z "$OLD_SERVER" ] || [ "$OLD_SERVER" = "$(server_of "$PEER")" ] \
+					|| forget_server "$OLD_SERVER"
+
+				printf '{ "result": "ok" }'
+			;;
+
+			remove_peer)
+				PEER=$(echo "$ARGS" | jsonfilter -e "@.peer")
+
+				require_inactive_peer
+
+				require_no_unsaved_changes
+
+				OLD_SERVER=$(server_of "$PEER")
+				uci delete "network.${PEER}"
+				uci commit network
+				forget_server "$OLD_SERVER"
+
+				printf '{ "result": "ok" }'
+			;;
+
+			# Turning it on also deletes what was stored so far
+			set_private)
+				if [ "$(echo "$ARGS" | jsonfilter -e "@.private")" = "true" ]; then
+					{ echo private; grep -svx private "$LAST_FILE" | cut -d ' ' -f 1-4; }
+				else
+					grep -svx private "$LAST_FILE"
+				fi > "$LAST_FILE.new"
+				mv "$LAST_FILE.new" "$LAST_FILE"
+
+				printf '{ "result": "ok" }'
+			;;
+
+		esac
+	;;
+esac

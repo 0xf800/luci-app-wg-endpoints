@@ -1,0 +1,142 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "WireGuard Endpoints"
+msgstr "WireGuard 端点"
+
+msgid "No WireGuard interfaces found."
+msgstr "未找到 WireGuard 接口。"
+
+msgid "Select an endpoint and click Switch Endpoint."
+msgstr "选择一个端点并点击切换端点。"
+
+msgid "Description"
+msgstr "描述"
+
+msgid "Last"
+msgstr "上次"
+
+msgid "more than one active peer, switching is off"
+msgstr "有多个活动对等节点，已禁用切换"
+
+msgid "Host"
+msgstr "主机"
+
+msgid "Port"
+msgstr "端口"
+
+msgid "Public Key"
+msgstr "公钥"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Delete this endpoint?"
+msgstr "确定删除此端点？"
+
+msgid "Switch Endpoint"
+msgstr "切换端点"
+
+msgid "+ Add endpoint for "
+msgstr "+ 为 %s 添加端点"
+
+msgid "Display name for this endpoint"
+msgstr "此端点的显示名称"
+
+msgid "IP address or hostname of the VPN server"
+msgstr "VPN 服务器的 IP 地址或主机名"
+
+msgid "WireGuard public key of this server"
+msgstr "该服务器的 WireGuard 公钥"
+
+msgid "Leave empty for default 51820"
+msgstr "留空则使用默认端口 51820"
+
+msgid "Add"
+msgstr "添加"
+
+msgid "The active endpoint cannot be changed or deleted"
+msgstr "无法更改或删除活动端点"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Invalid Base64 key string"
+msgstr "无效的 Base64 密钥字符串"
+
+msgid "Error: "
+msgstr "错误："
+
+msgid "successful"
+msgstr "成功"
+
+msgid "failed"
+msgstr "失败"
+
+msgid "Transferred"
+msgstr "已传输"
+
+msgid "Data Received"
+msgstr "已接收数据"
+
+msgid "Data Transmitted"
+msgstr "已发送数据"
+
+msgid "Copy"
+msgstr "复制"
+
+msgid "trying"
+msgstr "正在尝试"
+
+msgid "handshake ok"
+msgstr "握手成功"
+
+msgid "Public IP"
+msgstr "公网 IP"
+
+msgid "no handshake"
+msgstr "握手失败"
+
+msgid "no internet"
+msgstr "无法访问互联网"
+
+msgid "going back"
+msgstr "正在恢复"
+
+msgid "Switching failed"
+msgstr "切换失败"
+
+msgid "Last use"
+msgstr "上次使用"
+
+msgid "Store less information"
+msgstr "存储更少信息"
+
+msgid "Do not keep the last public IP and the transferred data of inactive servers. Turning this on deletes the stored ones."
+msgstr "不保留非活动服务器的上次公网 IP 和传输数据。启用后将删除已存储的数据。"
+
+msgid "since %s"
+msgstr "自 %s"
+
+msgid "connected with %s"
+msgstr "已连接到 %s"
+
+msgid "transferred %s"
+msgstr "已传输 %s"
+
+msgid "Uptime"
+msgstr "已运行时长"
+
+msgid "down"
+msgstr "已断开"
