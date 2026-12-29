@@ -159,11 +159,10 @@ return view.extend({
 		]);
 	},
 
-	// The full key is shown on mouse over, like in Status > WireGuard. It is on
-	// its own line, so that three clicks select only the key
+	// The full key is shown on mouse over, like in Status > WireGuard
 	_renderKey: function(key) {
-		return E('span', { 'class': 'ifacebadge', 'style': 'white-space:nowrap', 'data-tooltip': _('Public Key') + ':\n' + key }, [
-			E('code', {}, [ key.replace(/^(.{5}).+(.{6})$/, '$1…$2') ])
+		return E('span', { 'class': 'ifacebadge', 'style': 'white-space:nowrap', 'data-tooltip': key }, [
+			E('code', {}, [ key.substring(0, 10) + '...' ])
 		]);
 	},
 

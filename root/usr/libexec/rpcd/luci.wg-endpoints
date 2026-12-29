@@ -111,7 +111,7 @@ apply_peer() {
 
 # Get public IPv4 and country code through the tunnel
 # Uses the address 1.1.1.1 directly, so DNS filters cannot break the check
-# Sets WAN_IP and WAN_COUNTRY, both empty if the check fails, and LOG_IP for the log
+# Sets WAN_IP and WAN_COUNTRY, both empty if the check fails
 get_public_ip() {
 	local trace
 	# A fresh tunnel often drops the first connection, so try again
@@ -120,7 +120,6 @@ get_public_ip() {
 		--interface "$IFACE" https://1.1.1.1/cdn-cgi/trace 2>&1)
 	WAN_IP=$(echo "$trace" | sed -n 's/^ip=\([0-9.]*\)$/\1/p')
 	WAN_COUNTRY=$(echo "$trace" | sed -n 's/^loc=\([A-Z0-9]*\)$/\1/p')
-	is_private && LOG_IP="" || LOG_IP=", public ip: $WAN_IP, $WAN_COUNTRY"
 	[ -n "$WAN_IP" ] || logger -t "wg-endpoints" \
 		"public ip check failed: $(echo "$trace" | tail -n 1)"
 }
@@ -229,7 +228,7 @@ case "$1" in
 					[ -z "$PREV_PEER" ] || save_last "$(server_of "$PREV_PEER")" - - - - "${USED:--}"
 					save_last "$(server_of "$PEER")" "$(date +%s)" ok "$WAN_IP" "$WAN_COUNTRY" -
 					logger -t "wg-endpoints" \
-						"$IFACE switched to $PEER_DESC$LOG_IP; took $(( $(date +%s) - START_TIME ))s"
+						"$IFACE switched to $PEER_DESC, took $(( $(date +%s) - START_TIME ))s"
 
 					printf '{ "result": "ok", "handshake": 1, "wan_ip": "%s", "wan_country": "%s" }' \
 						"$WAN_IP" "$WAN_COUNTRY"
@@ -247,7 +246,7 @@ case "$1" in
 					(
 						apply_peer
 						if wait_handshake 10 && get_public_ip && [ -n "$WAN_IP" ]; then
-							logger -t "wg-endpoints" "$IFACE is back on $PREV_DESC$LOG_IP"
+							logger -t "wg-endpoints" "$IFACE is back on $PREV_DESC"
 						else
 							logger -t "wg-endpoints" "ERROR: $PREV_DESC does not work either, $IFACE has no internet"
 						fi
