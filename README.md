@@ -16,15 +16,12 @@ Switch between WireGuard servers from the OpenWrt web interface. If there is no 
 
 ## Status
 
-Tested on OpenWrt 25.12:
+Test release, `v1.0.0-r12`. Tested on OpenWrt 25.12:
 
 - x86/64, without PBR.
 - EdgeRouter X SFP, together with [PBR](https://github.com/mossdef-org/pbr) 1.2.2. A switch took 1 to 7 seconds and PBR was not restarted.
 
 ## Install
-
-> [!NOTE]
-> This page describes the next release, `v1.0.0`. Only the older test version [`v1.0.0-r8`](https://github.com/0xf800/luci-app-wg-endpoints/releases/tag/v1.0.0-r8) can be downloaded for now. It stops PBR and restarts the interface on every switch, checks only the handshake, and cannot edit servers.
 
 Download the `.apk` from [Releases](https://github.com/0xf800/luci-app-wg-endpoints/releases) and copy it to the router:
 
@@ -63,4 +60,4 @@ Pull requests are welcome, please open them against the `testing` branch. GitHub
 
 ## License
 
-[GPL-3.0](LICENSE)
+[GPL-3.0](LICENSE). The packages up to `v1.0.0-r12` are still marked as Apache-2.0.
