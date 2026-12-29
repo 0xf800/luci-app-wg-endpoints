@@ -1,6 +1,8 @@
 #!/bin/sh
 # WireGuard endpoint switcher backend for LuCI
-# Methods: apply, get_ifaces, get_transfer, get_public_ip, save_peer, remove_peer
+# Methods: apply, get_ifaces, get_transfer, get_public_ip, save_peer, remove_peer, set_private
+
+LAST_FILE=/etc/wg-endpoints.last
 
 # Stop and show $1 on the page
 fail() {
@@ -25,17 +27,43 @@ require_inactive_peer() {
 		|| fail "The active endpoint cannot be changed or deleted"
 }
 
-# Remember the result of the last switch to $PEER, $1 is ok or fail
-# One line per server: public key, host, time, result
-save_last_attempt() {
-	local file="/etc/wg-endpoints.last"
-	local server
-	server="$(uci -q get "network.${PEER}.public_key") $(uci -q get "network.${PEER}.endpoint_host")"
-	{
-		grep -svF "$server " "$file"
-		echo "$server $(date +%s) $1"
-	} > "$file.new"
-	mv "$file.new" "$file"
+# LAST_FILE has one line per server:
+# public key, host, time and result of the last switch, public IP, country, bytes
+# With the line "private" the last three are not stored
+is_private() {
+	grep -sqx private "$LAST_FILE"
+}
+
+# How the server of peer $1 is found in LAST_FILE
+server_of() {
+	echo "$(uci -q get "network.$1.public_key") $(uci -q get "network.$1.endpoint_host")"
+}
+
+# Update the line of server $1. The other arguments are the fields after the
+# host, "-" keeps the old value
+save_last() {
+	local server="$1"
+	local fields=5
+	shift
+	is_private && fields=2
+	touch "$LAST_FILE"
+	awk -v server="$server" -v new="$*" -v fields="$fields" '
+		index($0, server " ") == 1 { split(substr($0, length(server) + 2), value); next }
+		{ print }
+		END {
+			split(new, update)
+			for (i = 1; i <= fields; i++) {
+				if (update[i] != "-") value[i] = update[i]
+				server = server " " (value[i] == "" ? "-" : value[i])
+			}
+			print server
+		}' "$LAST_FILE" > "$LAST_FILE.new"
+	mv "$LAST_FILE.new" "$LAST_FILE"
+}
+
+forget_server() {
+	grep -svF "$1 " "$LAST_FILE" > "$LAST_FILE.new"
+	mv "$LAST_FILE.new" "$LAST_FILE"
 }
 
 # netifd can route a new server through the tunnel itself, if the interface has
@@ -83,7 +111,7 @@ apply_peer() {
 
 # Get public IPv4 and country code through the tunnel
 # Uses the address 1.1.1.1 directly, so DNS filters cannot break the check
-# Sets WAN_IP and WAN_COUNTRY, both empty if the check fails
+# Sets WAN_IP and WAN_COUNTRY, both empty if the check fails, and LOG_IP for the log
 get_public_ip() {
 	local trace
 	# A fresh tunnel often drops the first connection, so try again
@@ -92,6 +120,7 @@ get_public_ip() {
 		--interface "$IFACE" https://1.1.1.1/cdn-cgi/trace 2>&1)
 	WAN_IP=$(echo "$trace" | sed -n 's/^ip=\([0-9.]*\)$/\1/p')
 	WAN_COUNTRY=$(echo "$trace" | sed -n 's/^loc=\([A-Z0-9]*\)$/\1/p')
+	is_private && LOG_IP="" || LOG_IP=", public ip: $WAN_IP, $WAN_COUNTRY"
 	[ -n "$WAN_IP" ] || logger -t "wg-endpoints" \
 		"public ip check failed: $(echo "$trace" | tail -n 1)"
 }
@@ -134,7 +163,8 @@ case "$1" in
 			"get_transfer":    { "iface": "string" },
 			"get_public_ip":   { "iface": "string" },
 			"save_peer":       { "iface": "string", "peer": "string", "desc": "string", "host": "string", "pubkey": "string", "port": "string" },
-			"remove_peer":     { "peer": "string" }
+			"remove_peer":     { "peer": "string" },
+			"set_private":     { "private": true }
 		}'
 	;;
 	call)
@@ -188,21 +218,25 @@ case "$1" in
 
 				# Step 3: use the new peer, it works if the internet is reachable through it
 				logger -t "wg-endpoints" "switching $IFACE to $PEER_DESC"
+				# The counter starts from 0 with the new peer
+				USED=$(wg show "$IFACE" transfer 2>/dev/null \
+					| awk '{ sum += $2 + $3 } END { if (sum) printf "%.0f", sum }')
 				apply_peer
 				wait_handshake 10 && get_public_ip
 
 				if [ -n "$WAN_IP" ]; then
 					uci commit network
-					save_last_attempt ok
+					[ -z "$PREV_PEER" ] || save_last "$(server_of "$PREV_PEER")" - - - - "${USED:--}"
+					save_last "$(server_of "$PEER")" "$(date +%s)" ok "$WAN_IP" "$WAN_COUNTRY" -
 					logger -t "wg-endpoints" \
-						"$IFACE switched to $PEER_DESC, public ip: $WAN_IP, $WAN_COUNTRY; took $(( $(date +%s) - START_TIME ))s"
+						"$IFACE switched to $PEER_DESC$LOG_IP; took $(( $(date +%s) - START_TIME ))s"
 
 					printf '{ "result": "ok", "handshake": 1, "wan_ip": "%s", "wan_country": "%s" }' \
 						"$WAN_IP" "$WAN_COUNTRY"
 				else
 					[ "$HANDSHAKE_OK" -eq 1 ] && REASON="no internet" || REASON="no handshake"
 					logger -t "wg-endpoints" "$PEER_DESC failed, $REASON, switching back to $PREV_DESC"
-					save_last_attempt fail
+					save_last "$(server_of "$PEER")" "$(date +%s)" fail - - -
 
 					# Nothing was saved, so this brings back the last working settings
 					uci revert network
@@ -213,7 +247,7 @@ case "$1" in
 					(
 						apply_peer
 						if wait_handshake 10 && get_public_ip && [ -n "$WAN_IP" ]; then
-							logger -t "wg-endpoints" "$IFACE is back on $PREV_DESC, public ip: $WAN_IP, $WAN_COUNTRY"
+							logger -t "wg-endpoints" "$IFACE is back on $PREV_DESC$LOG_IP"
 						else
 							logger -t "wg-endpoints" "ERROR: $PREV_DESC does not work either, $IFACE has no internet"
 						fi
@@ -272,7 +306,10 @@ case "$1" in
 
 				require_no_unsaved_changes
 
-				if [ -z "$PEER" ]; then
+				OLD_SERVER=""
+				if [ -n "$PEER" ]; then
+					OLD_SERVER=$(server_of "$PEER")
+				else
 					PEER=$(uci add network "wireguard_${IFACE}")
 					uci set "network.${PEER}.persistent_keepalive=25"
 					uci set "network.${PEER}.allowed_ips=0.0.0.0/0"
@@ -284,6 +321,8 @@ case "$1" in
 				uci set "network.${PEER}.public_key=${PUBKEY}"
 				uci set "network.${PEER}.endpoint_port=${PORT}"
 				uci commit network
+				[ -z "$OLD_SERVER" ] || [ "$OLD_SERVER" = "$(server_of "$PEER")" ] \
+					|| forget_server "$OLD_SERVER"
 
 				printf '{ "result": "ok" }'
 			;;
@@ -295,8 +334,22 @@ case "$1" in
 
 				require_no_unsaved_changes
 
+				OLD_SERVER=$(server_of "$PEER")
 				uci delete "network.${PEER}"
 				uci commit network
+				forget_server "$OLD_SERVER"
+
+				printf '{ "result": "ok" }'
+			;;
+
+			# Turning it on also deletes what was stored so far
+			set_private)
+				if [ "$(echo "$ARGS" | jsonfilter -e "@.private")" = "true" ]; then
+					{ echo private; grep -svx private "$LAST_FILE" | cut -d ' ' -f 1-4; }
+				else
+					grep -svx private "$LAST_FILE"
+				fi > "$LAST_FILE.new"
+				mv "$LAST_FILE.new" "$LAST_FILE"
 
 				printf '{ "result": "ok" }'
 			;;

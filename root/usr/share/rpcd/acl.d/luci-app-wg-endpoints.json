@@ -12,7 +12,7 @@
 		},
 		"write": {
 			"ubus": {
-				"luci.wg-endpoints": [ "apply", "save_peer", "remove_peer" ]
+				"luci.wg-endpoints": [ "apply", "save_peer", "remove_peer", "set_private" ]
 			}
 		}
 	}

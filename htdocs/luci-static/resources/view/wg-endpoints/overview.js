@@ -49,10 +49,18 @@ const callRemovePeer = rpc.declare({
 	expect: {}
 });
 
+const callSetPrivate = rpc.declare({
+	object: 'luci.wg-endpoints',
+	method: 'set_private',
+	params: [ 'private' ],
+	expect: {}
+});
+
 // Colors of the LuCI theme, with a fallback for themes without them
 const BLUE  = 'var(--primary-color-high, #1976d2)';
 const GREEN = 'var(--success-color-high, #46b450)';
 const RED   = 'var(--error-color-high, #dc3232)';
+const GREY  = 'var(--text-color-medium, #777)';
 
 // Icons take the color of the text around them
 const icon = function(path, width, height) {
@@ -92,20 +100,29 @@ return view.extend({
 		return date.getDate() + part({ month: 'short' });
 	},
 
-	// When the server was last tried: green if it worked, red if it failed
-	_renderLastAttempt: function(peer) {
-		const line = this._lastAttempts.find(function(l) {
-			return l.startsWith(peer.pubkey + ' ' + peer.host + ' ');
-		});
-		if (!line) return '-';
+	// What the router remembers about a server, '-' for unknown
+	_getLast: function(peer) {
+		const server = peer.pubkey + ' ' + peer.host + ' ';
+		const line = this._lastLines.find(function(l) { return l.startsWith(server); }) || server;
+		const [ time, result, ip, country, bytes ] = line.substring(server.length).split(' ');
+		return { time, result, ip, country, bytes };
+	},
 
-		const [ time, result ] = line.split(' ').slice(-2);
+	// When the server was last tried: green if it worked, red if it failed
+	_renderLastAttempt: function({ time, result }) {
+		if (!(time > 0)) return '-';
+
 		const date = new Date(time * 1000);
 		const ok   = result === 'ok';
 		return E('span', {
 			'style': 'color:' + (ok ? GREEN : RED),
 			'title': date.toLocaleString() + ' - ' + (ok ? _('successful') : _('failed'))
 		}, this._timeLabel(date));
+	},
+
+	// From the last time the server was used
+	_renderOld: function(text) {
+		return E('span', { 'style': 'white-space:nowrap; color:' + GREY, 'title': _('Last use') }, [ text ]);
 	},
 
 	// Data since the tunnel was started, details on mouse over
@@ -201,9 +218,8 @@ return view.extend({
 			}
 
 			dom.content(last, E('span', { 'style': 'color:' + GREEN, 'title': _('handshake ok') }, HANDSHAKE));
-			row.parentNode.querySelectorAll('.public-ip').forEach(function(td) {
-				dom.content(td, '-');
-			});
+			const active = row.parentNode.querySelector('input[checked]');
+			if (active) dom.content(active.closest('tr').querySelector('.public-ip'), '-');
 			dom.content(row.querySelector('.public-ip'),
 				self._renderPublicIp(res.wan_ip, res.wan_country));
 			reloadAfter(6);
@@ -256,6 +272,15 @@ return view.extend({
 		})
 		.catch(function(e) {
 			alert(_('Error: ') + String(e));
+		});
+	},
+
+	_setPrivate: function(ev) {
+		callSetPrivate(ev.target.checked)
+		.then(function() { window.location.reload(); })
+		.catch(function(e) {
+			ev.target.checked = !ev.target.checked;
+			ui.addNotification(null, E('p', {}, [ e.message || String(e) ]), 'error');
 		});
 	},
 
@@ -326,14 +351,16 @@ return view.extend({
 				E('th', { 'class': 'th', 'style': 'width:12em; min-width:12em' }, _('Host')),
 				E('th', { 'class': 'th', 'style': 'width:4em' }, _('Port')),
 				E('th', { 'class': 'th', 'style': 'width:13em' }, _('Public Key')),
-				E('th', { 'class': 'th', 'style': 'width:15em' }, _('Current IP')),
+				E('th', { 'class': 'th', 'style': 'width:15em' }, _('Public IP')),
 				E('th', { 'class': 'th', 'style': 'width:7em' }, _('Transferred')),
 				E('th', { 'class': 'th', 'style': 'width:1%' }, _('Actions'))
 			])
 		]);
 
 		iface.peers.forEach(function(p) {
-			const publicIp = E('span', {}, p.disabled ? '-' : '…');
+			const last = self._getLast(p);
+			const publicIp = E('span', {}, !p.disabled ? '…' :
+				(last.ip && last.ip !== '-') ? self._renderOld(last.ip + ', ' + last.country) : '-');
 			if (!p.disabled)
 				L.resolveDefault(callGetPublicIp(iface.name), {}).then(function(res) {
 					dom.content(publicIp, self._renderPublicIp(res.ip, res.country));
@@ -349,14 +376,15 @@ return view.extend({
 					})
 				),
 				E('td', { 'class': 'td' }, [ p.desc ]),
-				E('td', { 'class': 'td' }, self._renderLastAttempt(p)),
+				E('td', { 'class': 'td' }, self._renderLastAttempt(last)),
 				E('td', { 'class': 'td', 'style': 'overflow-wrap:anywhere' }, [ p.host ]),
 				E('td', { 'class': 'td' }, [ p.port ]),
 				E('td', { 'class': 'td' },
 					self._renderCopy(E('small', { 'title': p.pubkey }, [ p.pubkey.substring(0, 15) + '...' ]), p.pubkey)
 				),
 				E('td', { 'class': 'td public-ip' }, publicIp),
-				E('td', { 'class': 'td' }, p.disabled ? '-' : self._renderTransfer(transfer)),
+				E('td', { 'class': 'td' }, !p.disabled ? self._renderTransfer(transfer) :
+					last.bytes > 0 ? self._renderOld('%1024.2mB'.format(last.bytes)) : '-'),
 				E('td', {
 					'class': 'td',
 					'style': 'white-space:nowrap',
@@ -399,8 +427,8 @@ return view.extend({
 		return container;
 	},
 
-	render: function([ ifaces, lastAttempts, transfers ]) {
-		this._lastAttempts = lastAttempts;
+	render: function([ ifaces, lastLines, transfers ]) {
+		this._lastLines = lastLines;
 		const self = this;
 
 		if (ifaces.length === 0) {
@@ -415,7 +443,17 @@ return view.extend({
 			E('h2', {}, _('WireGuard Endpoints')),
 			E('p', { 'class': 'cbi-section-descr' },
 				_('Select an endpoint and click Switch Endpoint.')),
-			...ifaces.map(function(iface, i) { return self.renderIface(iface, transfers[i]); })
+			...ifaces.map(function(iface, i) { return self.renderIface(iface, transfers[i]); }),
+			E('label', {}, [
+				E('input', {
+					'type':    'checkbox',
+					'checked': lastLines.includes('private') ? 'checked' : null,
+					'change':  self._setPrivate
+				}),
+				' ', _('Store less information')
+			]),
+			E('div', { 'class': 'cbi-value-description' },
+				_('Do not keep the last public IP and the transferred data of inactive servers. Turning this on deletes the stored ones.'))
 		]);
 	},
 
