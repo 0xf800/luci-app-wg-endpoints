@@ -21,9 +21,9 @@ const callGetIfaces = rpc.declare({
 	expect: { ifaces: [] }
 });
 
-const callGetTransfer = rpc.declare({
+const callGetStatus = rpc.declare({
 	object: 'luci.wg-endpoints',
-	method: 'get_transfer',
+	method: 'get_status',
 	params: [ 'iface' ],
 	expect: {}
 });
@@ -81,7 +81,7 @@ return view.extend({
 				ifaces,
 				fs.lines('/etc/wg-endpoints.last'),
 				Promise.all(ifaces.map(function(iface) {
-					return L.resolveDefault(callGetTransfer(iface.name), {});
+					return L.resolveDefault(callGetStatus(iface.name), {});
 				}))
 			]);
 		});
@@ -125,13 +125,13 @@ return view.extend({
 		return E('span', { 'style': 'white-space:nowrap; color:' + GREY, 'title': _('Last use') }, [ text ]);
 	},
 
-	// Data since the tunnel was started, details on mouse over
+	// Data since the last switch, details on mouse over
 	_renderTransfer: function(transfer) {
 		if (transfer.rx == null) return '-';
 		return E('span', {
-			'title': _('Data Received') + ': ' + '%1024.2mB'.format(transfer.rx) + '\n' +
-				_('Data Transmitted') + ': ' + '%1024.2mB'.format(transfer.tx)
-		}, '%1024.2mB'.format(transfer.rx + transfer.tx));
+			'title': _('Data Received') + ': ' + '%.2mB'.format(transfer.rx) + '\n' +
+				_('Data Transmitted') + ': ' + '%.2mB'.format(transfer.tx)
+		}, '%.2mB'.format(transfer.rx + transfer.tx));
 	},
 
 	// navigator.clipboard works only over https, so copy from a hidden field
@@ -344,7 +344,7 @@ return view.extend({
 		]);
 	},
 
-	renderIface: function(iface, transfer) {
+	renderIface: function(iface, status) {
 		const self = this;
 
 		if (iface.peers.filter(function(p) { return !p.disabled; }).length > 1)
@@ -395,8 +395,8 @@ return view.extend({
 				E('td', { 'class': 'td' }, [ p.port ]),
 				E('td', { 'class': 'td' }, self._renderKey(p.pubkey)),
 				E('td', { 'class': 'td public-ip' }, publicIp),
-				E('td', { 'class': 'td' }, !p.disabled ? self._renderTransfer(transfer) :
-					last.bytes > 0 ? self._renderOld('%1024.2mB'.format(last.bytes)) : '-'),
+				E('td', { 'class': 'td' }, !p.disabled ? self._renderTransfer(status) :
+					last.bytes > 0 ? self._renderOld('%.2mB'.format(last.bytes)) : '-'),
 				E('td', {
 					'class': 'td',
 					'style': 'white-space:nowrap',
@@ -421,8 +421,8 @@ return view.extend({
 
 		const folded = E('span', { 'style': 'flex:1; display:flex; justify-content:space-between' }, [
 			E('span', {}, [
-				active ? active.desc : '-',
-				since.result === 'ok' ? ', ' + _('since') + ' ' + self._timeLabel(new Date(since.time * 1000)) : ''
+				active ? _('connected with %s').format(active.desc) : '',
+				since.result === 'ok' ? ' ' + _('since %s').format(self._timeLabel(new Date(since.time * 1000))) : ''
 			]),
 			activeIp
 		]);
@@ -430,7 +430,7 @@ return view.extend({
 		// The browser remembers which lists are folded
 		const container = E('details', {
 			'class':  'cbi-section',
-			'style':  'margin-bottom:2em',
+			'style':  'padding-bottom:1em; margin-bottom:1em; border-bottom:1px solid var(--border-color-medium, #ccc)',
 			'open':   localStorage.getItem(foldedKey) ? null : '',
 			'toggle': function(ev) {
 				if (ev.target !== container) return;
@@ -440,8 +440,13 @@ return view.extend({
 			}
 		});
 		container.appendChild(E('summary', { 'style': 'cursor:pointer' }, [
-			E('div', { 'style': 'display:inline-flex; align-items:baseline; gap:1.5em; width:calc(100% - 2em)' }, [
+			E('div', { 'style': 'display:inline-flex; flex-wrap:wrap; align-items:baseline; gap:0 1.5em; width:calc(100% - 2em)' }, [
 				E('h3', { 'style': 'display:inline; margin:0' }, [ iface.name ]),
+				// Since the interface was started, like in Network > Interfaces
+				E('span', {}, [
+					status.uptime > 0 ? _('Uptime') + ': ' + '%t'.format(status.uptime).replace(/ \d+s$/, '') : _('down')
+				]),
+				status.uptime > 0 ? E('span', {}, [ _('transferred %s').format('%.2mB'.format(status.total)) ]) : '',
 				folded
 			])
 		]));
@@ -463,7 +468,7 @@ return view.extend({
 		return container;
 	},
 
-	render: function([ ifaces, lastLines, transfers ]) {
+	render: function([ ifaces, lastLines, statuses ]) {
 		this._lastLines = lastLines;
 		const self = this;
 
@@ -479,7 +484,7 @@ return view.extend({
 			E('h2', {}, _('WireGuard Endpoints')),
 			E('p', { 'class': 'cbi-section-descr' },
 				_('Select an endpoint and click Switch Endpoint.')),
-			...ifaces.map(function(iface, i) { return self.renderIface(iface, transfers[i]); }),
+			...ifaces.map(function(iface, i) { return self.renderIface(iface, statuses[i]); }),
 			E('label', {}, [
 				E('input', {
 					'type':    'checkbox',
