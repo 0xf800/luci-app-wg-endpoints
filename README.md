@@ -14,7 +14,7 @@ Switch between WireGuard servers from the OpenWrt web interface. If there is no 
 
 ## Install
 
-Needs OpenWrt 25.12 or newer and a WireGuard interface with at least one server (peer). The package is the same for all routers.
+Needs OpenWrt 25.12.2 or newer and a WireGuard interface with at least one server (peer). The package is the same for all routers.
 
 Download the `.apk` from [Releases](https://github.com/0xf800/luci-app-wg-endpoints/releases) and copy it to the router:
 
