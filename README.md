@@ -45,6 +45,8 @@ Log out of LuCI, log in again and open **Network > WireGuard Endpoints**.
 - `/etc/wg-endpoints.last` keeps the time and result of the last switch to each server, its public IP and traffic. With **Store less information** only the time and result are kept.
 - Every switch is in the system log, with the names of the servers and without IP addresses: `logread -e wg-endpoints`
 
+**[Try the live demo](https://0xf800.github.io/luci-app-wg-endpoints/)** with invented data, no router needed.
+
 ## Development
 
 Pull requests are welcome, please open them against the `testing` branch. GitHub Actions builds the package on every push.
