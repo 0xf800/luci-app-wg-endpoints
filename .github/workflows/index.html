@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WireGuard Endpoints - demo</title>
+<link rel="stylesheet" href="luci-static/bootstrap/cascade.css">
+<link rel="icon" href="luci-static/resources/icons/wireguard.svg">
+<script>
+// The page is the real one. Only the router is replaced: every call to /ubus is
+// answered here with invented data. It is kept until the tab is closed.
+
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const setDark = function() { document.documentElement.setAttribute('data-darkmode', dark.matches); };
+dark.addEventListener('change', setDark);
+setDark();
+
+const key  = function(letter) { return letter.repeat(42) + 'A='; };
+const now  = Math.floor(Date.now() / 1000);
+const peer = function(name, desc, host, letter, disabled) {
+	return { name, desc, host, port: '51820', pubkey: key(letter), disabled };
+};
+
+// Servers with these hosts do not work, so that a failed switch can be tried
+const NO_HANDSHAKE = '192.0.2.66';
+const NO_INTERNET  = '192.0.2.77';
+
+const router = JSON.parse(sessionStorage.getItem('router')) || {
+	started: now - 493780,
+	next: 10,
+	ifaces: [
+		{ name: 'wgvpn', switched: now - 7200, peers: [
+			peer('p1', 'Vienna',                '198.51.100.10', 'V', false),
+			peer('p2', 'London',                '198.51.100.20', 'L', true),
+			peer('p3', 'Tokyo',                 '198.51.100.30', 'T', true),
+			peer('p4', 'Broken, no handshake',  NO_HANDSHAKE,    'B', true),
+			peer('p5', 'Broken, no internet',   NO_INTERNET,     'N', true)
+		] },
+		{ name: 'wgwork', switched: now - 400000, peers: [
+			peer('p6', 'Office',  '198.51.100.40', 'O', false),
+			peer('p7', 'Backup',  '198.51.100.50', 'K', true)
+		] }
+	],
+	last: [
+		key('V') + ' 198.51.100.10 ' + (now - 7200)   + ' ok 203.0.113.10 AT -',
+		key('L') + ' 198.51.100.20 ' + (now - 90000)  + ' ok 203.0.113.20 GB 734003200',
+		key('B') + ' ' + NO_HANDSHAKE + ' ' + (now - 180000) + ' fail - - -',
+		key('O') + ' 198.51.100.40 ' + (now - 400000) + ' ok 203.0.113.40 DE -'
+	]
+};
+
+const COUNTRY = { Vienna: 'AT', London: 'GB', Tokyo: 'JP', Office: 'DE', Backup: 'NL' };
+const publicIp = function(p) {
+	return { ip: '203.0.113.' + (p.host.split('.')[3] || 99), country: COUNTRY[p.desc] || 'XX' };
+};
+const serverOf  = function(p) { return p.pubkey + ' ' + p.host; };
+const ifaceOf   = function(name) { return router.ifaces.find(function(i) { return i.name === name; }); };
+const activeOf  = function(iface) { return iface.peers.find(function(p) { return !p.disabled; }); };
+const isPrivate = function() { return router.last.includes('private'); };
+const forget    = function(server) {
+	router.last = router.last.filter(function(l) { return !l.startsWith(server + ' '); });
+};
+const saveLast  = function(p, fields) {
+	forget(serverOf(p));
+	router.last.push([ serverOf(p) ].concat(isPrivate() ? fields.slice(0, 2) : fields).join(' '));
+};
+
+const methods = {
+	get_ifaces: function() { return { ifaces: router.ifaces }; },
+
+	get_status: function({ iface }) {
+		const time = Math.floor(Date.now() / 1000);
+		const used = (time - ifaceOf(iface).switched) * 41000;
+		return { uptime: time - router.started, total: used + 52428800, rx: used * 0.9, tx: used * 0.1 };
+	},
+
+	get_public_ip: function({ iface }) { return publicIp(activeOf(ifaceOf(iface))); },
+
+	apply: function({ iface, peer }) {
+		const next = ifaceOf(iface).peers.find(function(p) { return p.name === peer; });
+		const prev = activeOf(ifaceOf(iface));
+		const time = Math.floor(Date.now() / 1000);
+
+		if (next.host === NO_HANDSHAKE || next.host === NO_INTERNET) {
+			saveLast(next, [ time, 'fail', '-', '-', '-' ]);
+			return { result: 'ok', handshake: next.host === NO_INTERNET ? 1 : 0 };
+		}
+
+		const { ip, country } = publicIp(next);
+		const old = publicIp(prev);
+		saveLast(prev, [ ifaceOf(iface).switched, 'ok', old.ip, old.country, Math.round(methods.get_status({ iface }).rx) ]);
+		saveLast(next, [ time, 'ok', ip, country, '-' ]);
+		prev.disabled = true;
+		next.disabled = false;
+		ifaceOf(iface).switched = time;
+		return { result: 'ok', handshake: 1, wan_ip: ip, wan_country: country };
+	},
+
+	save_peer: function({ iface, peer, desc, host, pubkey, port }) {
+		const peers = ifaceOf(iface).peers;
+		let p = peers.find(function(p) { return p.name === peer; });
+		if (!p) peers.push(p = { name: 'p' + router.next++, disabled: true });
+		else if (serverOf(p) !== pubkey + ' ' + host) forget(serverOf(p));
+		Object.assign(p, { desc, host, pubkey, port: port || '51820' });
+		return { result: 'ok' };
+	},
+
+	remove_peer: function({ peer }) {
+		router.ifaces.forEach(function(i) {
+			i.peers = i.peers.filter(function(p) {
+				if (p.name === peer) forget(serverOf(p));
+				return p.name !== peer;
+			});
+		});
+		return { result: 'ok' };
+	},
+
+	set_private: function(args) {
+		router.last = router.last.filter(function(l) { return l !== 'private'; });
+		if (args.private)
+			router.last = [ 'private' ].concat(router.last.map(function(l) { return l.split(' ').slice(0, 4).join(' '); }));
+		return { result: 'ok' };
+	}
+};
+
+const answer = function({ id, method, params }) {
+	let result = {};
+	if (method === 'call') {
+		const [ , object, name, args ] = params;
+		let data = {};
+		if (object === 'luci.wg-endpoints') data = methods[name](args);
+		else if (object === 'file' && name === 'read') data = { data: router.last.join('\n') };
+		result = [ 0, data ];
+		sessionStorage.setItem('router', JSON.stringify(router));
+	}
+	return { jsonrpc: '2.0', id, result };
+};
+
+// Turn a call to /ubus into a request that the browser answers itself
+window.XMLHttpRequest = class extends XMLHttpRequest {
+	open(method, url, ...rest) {
+		this.toRouter = url.includes('/ubus');
+		if (!this.toRouter) super.open(method, url, ...rest);
+	}
+	setRequestHeader(name, value) {
+		if (!this.toRouter) super.setRequestHeader(name, value);
+	}
+	send(body) {
+		if (!this.toRouter) return super.send(body);
+		const msg   = JSON.parse(body);
+		const reply = Array.isArray(msg) ? msg.map(answer) : answer(msg);
+		super.open('GET', 'data:application/json,' + encodeURIComponent(JSON.stringify(reply)));
+		setTimeout(() => super.send(), body.includes('"apply"') ? 2500 : 50);
+	}
+};
+</script>
+<script src="luci-static/resources/cbi.js"></script>
+</head>
+<body>
+<header><a class="brand" href=".">OpenWrt</a></header>
+<div id="maincontent" class="container">
+	<div class="alert-message notice">
+		<p><strong>Demo with invented data.</strong> There is no router behind this page, try everything.
+		<a href="#" onclick="sessionStorage.clear(); location.reload(); return false">Start over</a> -
+		<a href="https://github.com/0xf800/luci-app-wg-endpoints">Get the app on GitHub</a></p>
+	</div>
+	<div id="view"></div>
+</div>
+<script src="luci-static/resources/luci.js"></script>
+<script>
+const base = location.pathname.replace(/[^/]*$/, '') + 'luci-static';
+L = new LuCI({
+	base_url: base + '/resources', resource: base + '/resources', media: base + '/bootstrap',
+	scriptname: '/cgi-bin/luci', ubuspath: '/ubus/', documentroot: '/www', sessionid: 'demo',
+	requestpath: [], dispatchpath: [], nodespec: {}, pollinterval: 5
+});
+L.require('ui').then(function(ui) { ui.instantiateView('wg-endpoints/overview'); });
+</script>
+</body>
+</html>
